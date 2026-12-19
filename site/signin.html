@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in &middot; Glasswing</title>
+  <meta name="description" content="Sign in to Glasswing with a Stellar wallet, or open the demo vault and stream a per-token payment with no wallet." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            royal: { DEFAULT: '#0B38E8', deep: '#0624A8', dark: '#04197A', light: '#3B66FF' },
+            alabaster: '#F6F8FC',
+            ink: { DEFAULT: '#0D152E', muted: '#5A6582' },
+          },
+          fontFamily: {
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          boxShadow: {
+            card: '0 10px 30px -12px rgba(13, 21, 46, 0.10)',
+            row: '0 14px 30px -18px rgba(11, 56, 232, 0.55)',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    [hidden] { display: none !important; }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #F6F8FC;
+      color: #0D152E;
+      -webkit-font-smoothing: antialiased;
+    }
+    .auth-art {
+      background: radial-gradient(120% 90% at 18% 8%, #2A5BFF 0%, #0B38E8 36%, #04197A 100%);
+    }
+    .auth-grid {
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+      background-size: 54px 54px;
+      -webkit-mask-image: radial-gradient(75% 65% at 55% 40%, #000 20%, transparent 100%);
+      mask-image: radial-gradient(75% 65% at 55% 40%, #000 20%, transparent 100%);
+    }
+    .wallet-row {
+      display: flex; align-items: center; gap: 12px; width: 100%; height: 50px;
+      padding: 0 12px; background: #fff; border: 1px solid rgba(13, 21, 46, 0.12);
+      border-radius: 10px; transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+      font-size: 14px; font-weight: 600; text-align: left; cursor: pointer;
+    }
+    .wallet-row:hover { border-color: rgba(11, 56, 232, 0.45); box-shadow: 0 0 0 3px rgba(11, 56, 232, 0.08); transform: translateY(-1px); }
+    .wallet-row:disabled { opacity: 0.55; cursor: wait; transform: none; }
+    .wallet-mark {
+      width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center;
+      justify-content: center; background: #EAF0FF; color: #0B38E8; font-weight: 700; font-size: 13px;
+    }
+    .tag { margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: #5A6582; border: 1px solid rgba(13,21,46,0.12); border-radius: 999px; padding: 2px 7px; }
+    .tag[data-detected="true"] { color: #0B38E8; border-color: rgba(11,56,232,0.3); background: rgba(11,56,232,0.06); }
+  </style>
+</head>
+<body>
+  <main class="min-h-screen grid lg:grid-cols-[1.05fr_1fr]">
+    <!-- Art panel -->
+    <section class="auth-art relative hidden lg:flex flex-col justify-between overflow-hidden p-12 text-white">
+      <div class="auth-grid absolute inset-0" aria-hidden="true"></div>
+      <a href="/index.html" class="relative z-10 inline-flex items-center gap-2.5 w-fit">
+        <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M16 15C10 4 2 5 3 12C3.8 17 10 19 16 16Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M16 15C22 4 30 5 29 12C28.2 17 22 19 16 16Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M16 16C11 17 6 22 8.5 27C11 29.5 15 23 16 17Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M16 16C21 17 26 22 23.5 27C21 29.5 17 23 16 17Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M16 10V25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <span class="text-[15px] font-semibold tracking-tight">Glasswing</span>
+      </a>
+
+      <div class="relative z-10 max-w-md">
+        <p class="font-mono text-[10px] uppercase tracking-[0.18em] text-white/55 mb-4">Stellar Hacks: Full Orbit</p>
+        <h1 class="font-serif text-5xl xl:text-6xl leading-[1.02] tracking-[-0.02em] mb-5">
+          A budget for the agent.<br />The keys stay with you.
+        </h1>
+        <p class="text-sm text-white/75 leading-relaxed">
+          Glasswing opens a Stellar payment channel with one allowlisted inference provider. The agent pays per
+          token over MPP by signing commitments off chain. The contract caps the total and settles when the
+          stream closes.
+        </p>
+      </div>
+
+      <div class="relative z-10 flex items-center gap-6 font-mono text-[10px] uppercase tracking-[0.14em] text-white/50">
+        <span>Testnet only</span>
+        <span>&middot;</span>
+        <span>USDC</span>
+        <span>&middot;</span>
+        <span>MPP session</span>
+      </div>
+    </section>
+
+    <!-- Sign-in panel -->
+    <section class="flex flex-col min-h-screen bg-alabaster">
+      <header class="flex items-center justify-between px-6 sm:px-10 py-5">
+        <a href="/index.html" class="lg:hidden inline-flex items-center gap-2.5 text-ink">
+          <svg width="22" height="22" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M16 15C10 4 2 5 3 12C3.8 17 10 19 16 16Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M16 15C22 4 30 5 29 12C28.2 17 22 19 16 16Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M16 16C11 17 6 22 8.5 27C11 29.5 15 23 16 17Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M16 16C21 17 26 22 23.5 27C21 29.5 17 23 16 17Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M16 10V25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          <span class="text-[15px] font-semibold tracking-tight">Glasswing</span>
+        </a>
+        <span class="ml-auto rounded-full border border-ink/10 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-muted">Testnet</span>
+      </header>
+
+      <div class="flex-1 flex items-center justify-center px-6 sm:px-10 pb-10">
+        <div class="w-full max-w-[420px]">
+          <h2 class="font-serif text-4xl text-ink mb-2">Sign in to Glasswing</h2>
+          <p class="text-sm text-ink-muted leading-relaxed mb-7">
+            Connect a Stellar wallet to open and close channels. Glasswing can only pay the allowlisted provider,
+            inside the session budget. Your key never leaves the wallet.
+          </p>
+
+          <a href="/app/" class="flex items-center justify-between gap-3 w-full rounded-xl bg-royal hover:bg-royal-deep text-white px-4 py-3.5 mb-6 shadow-row transition-colors">
+            <span class="text-left">
+              <span class="block text-sm font-semibold">Open the demo vault</span>
+              <span class="block text-[11px] text-white/75">No wallet, no sign-up. Stream a test payment now.</span>
+            </span>
+            <span class="font-mono text-xs">&rarr;</span>
+          </a>
+
+          <div class="flex items-center gap-3 mb-5">
+            <span class="h-px flex-1 bg-ink/10"></span>
+            <span class="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-muted">or use a wallet</span>
+            <span class="h-px flex-1 bg-ink/10"></span>
+          </div>
+
+          <div class="space-y-2.5">
+            <button type="button" class="wallet-row" data-wallet="varial" data-install="https://www.freighter.app/">
+              <span class="wallet-mark">V</span>
+              <span>Varial <span class="font-normal text-ink-muted">(formerly Freighter)</span></span>
+              <span class="tag" data-tag>Detected</span>
+            </button>
+            <button type="button" class="wallet-row" data-wallet="xbull" data-install="https://xbull.app/">
+              <span class="wallet-mark">x</span>
+              <span>xBull</span>
+              <span class="tag" data-tag>Install</span>
+            </button>
+            <button type="button" class="wallet-row" data-wallet="albedo" data-install="https://albedo.link/">
+              <span class="wallet-mark">A</span>
+              <span>Albedo</span>
+              <span class="tag" data-tag>Web</span>
+            </button>
+            <button type="button" class="wallet-row" data-wallet="lobstr" data-install="https://lobstr.co/">
+              <span class="wallet-mark">L</span>
+              <span>LOBSTR</span>
+              <span class="tag" data-tag>Install</span>
+            </button>
+          </div>
+
+          <div id="wallet-note" class="mt-4 rounded-lg border border-ink/10 bg-white px-3.5 py-3 text-[11px] leading-relaxed text-ink-muted" hidden></div>
+
+          <p class="mt-6 text-[11px] leading-relaxed text-ink-muted">
+            Testnet only. No real funds. The contract address, the allowlisted provider and the session budget
+            are public on Stellar Expert.
+          </p>
+        </div>
+      </div>
+
+      <footer class="px-6 sm:px-10 py-6 border-t border-ink/[0.06] flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.12em] text-ink-muted">
+        <span>&copy; Glasswing 2026</span>
+        <a href="/index.html" class="hover:text-royal transition-colors">Back to site</a>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      /* Wallet connection is wired to Stellar Wallets Kit in the dashboard build. */
+      const note = document.getElementById('wallet-note');
+      function show(text) {
+        note.textContent = text;
+        note.hidden = false;
+      }
+      document.querySelectorAll('[data-wallet]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          const name = button.querySelector('span:nth-child(2)').textContent.trim();
+          show(name + ' sign-in is not wired yet. Use the demo vault for now.');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
