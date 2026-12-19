@@ -1,73 +1,31 @@
-import { useCallback, useEffect, useState } from "react";
-
-import { api } from "./api/client.js";
-import type { Health, VaultSummary } from "./api/types.js";
 import { StreamPage } from "./pages/StreamPage.js";
 import { VaultsPage } from "./pages/VaultsPage.js";
 import { useRoute } from "./router.js";
 import { Sidebar } from "./Sidebar.js";
 import { StatusBar } from "./StatusBar.js";
+import { useHealth, useVaults } from "./useGateway.js";
 
 export default function App() {
   const route = useRoute();
-  const [health, setHealth] = useState<Health | null>(null);
-  const [healthError, setHealthError] = useState<string | null>(null);
-  const [vaults, setVaults] = useState<VaultSummary[]>([]);
-  const [fleetLoading, setFleetLoading] = useState(true);
-  const [fleetError, setFleetError] = useState<string | null>(null);
-
-  const loadHealth = useCallback(() => {
-    api
-      .health()
-      .then((next) => {
-        setHealth(next);
-        setHealthError(null);
-      })
-      .catch((error: unknown) => {
-        setHealth(null);
-        setHealthError(error instanceof Error ? error.message : String(error));
-      });
-  }, []);
-
-  const loadVaults = useCallback(() => {
-    setFleetLoading(true);
-    api
-      .vaults()
-      .then((next) => {
-        setVaults(next.vaults);
-        setFleetError(null);
-      })
-      .catch((error: unknown) => {
-        setVaults([]);
-        setFleetError(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => setFleetLoading(false));
-  }, []);
-
-  useEffect(() => {
-    loadHealth();
-  }, [loadHealth]);
-
+  const health = useHealth();
   const viewKey = route.name === "vault" ? `vault:${route.address}` : "vaults";
-  useEffect(() => {
-    loadVaults();
-  }, [loadVaults, viewKey]);
+  const fleet = useVaults(viewKey);
 
-  const reload = useCallback(() => {
-    loadHealth();
-    loadVaults();
-  }, [loadHealth, loadVaults]);
+  const reload = () => {
+    health.reload();
+    fleet.reload();
+  };
 
   return (
     <div className="shell">
-      <Sidebar vaults={vaults} loading={fleetLoading} />
+      <Sidebar vaults={fleet.vaults} loading={fleet.loading} />
 
       <div className="workspace">
         <StatusBar
-          health={health}
-          healthError={healthError}
-          onRetryHealth={loadHealth}
-          vaultCount={fleetLoading ? null : vaults.length}
+          health={health.health}
+          healthError={health.error}
+          onRetryHealth={health.reload}
+          vaultCount={fleet.loading ? null : fleet.vaults.length}
         />
 
         <main className="main">
@@ -76,10 +34,10 @@ export default function App() {
               <StreamPage address={route.address} onMutated={reload} />
             ) : (
               <VaultsPage
-                vaults={vaults}
-                health={health}
-                loading={fleetLoading}
-                error={fleetError}
+                vaults={fleet.vaults}
+                health={health.health}
+                loading={fleet.loading}
+                error={fleet.error}
                 onRetry={reload}
               />
             )}
@@ -88,7 +46,7 @@ export default function App() {
 
         <footer className="footer">
           <span>The budget is enforced by the channel contract, not by this page.</span>
-          <span>Glasswing · {health?.network ?? "Stellar testnet"} · MPP</span>
+          <span>Glasswing · {health.health?.network ?? "Stellar testnet"} · MPP</span>
         </footer>
       </div>
     </div>

@@ -5,5 +5,5 @@ const config = loadConfig();
 const app = createApp({ config });
 
 app.listen(config.PORT, () => {
-  console.log(`glasswing gateway on http://127.0.0.1:${config.PORT} (${config.STELLAR_NETWORK})`);
+  process.stdout.write(`glasswing gateway on http://127.0.0.1:${config.PORT} (${config.STELLAR_NETWORK})\n`);
 });

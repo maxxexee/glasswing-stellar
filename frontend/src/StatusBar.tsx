@@ -7,6 +7,16 @@ type StatusBarProps = {
   vaultCount: number | null;
 };
 
+function StatusChips({ health }: { health: Health }) {
+  return (
+    <>
+      <span className="chip"><strong>network</strong> {health.network}</span>
+      <span className="chip"><strong>asset</strong> {health.token.code}</span>
+      <span className="chip"><strong>price</strong> {health.pricePerTokenUsdc} USDC / token</span>
+    </>
+  );
+}
+
 export function StatusBar({ health, healthError, onRetryHealth, vaultCount }: StatusBarProps) {
   return (
     <header className="statusbar">
@@ -18,21 +28,8 @@ export function StatusBar({ health, healthError, onRetryHealth, vaultCount }: St
       </div>
 
       <div className="statusbar-center">
-        {health ? (
-          <>
-            <span className="chip">
-              <strong>network</strong> {health.network}
-            </span>
-            <span className="chip">
-              <strong>asset</strong> {health.token.code}
-            </span>
-            <span className="chip">
-              <strong>price</strong> {health.pricePerTokenUsdc} USDC / token
-            </span>
-          </>
-        ) : (
-          <span className="chip">{healthError ?? "Loading the gateway…"}</span>
-        )}
+        {health ? <StatusChips health={health} /> : null}
+        {!health ? <span className="chip">{healthError ?? "Loading the gateway…"}</span> : null}
       </div>
 
       <div className="statusbar-right">
