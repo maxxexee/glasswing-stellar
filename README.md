@@ -15,7 +15,7 @@ Scaffold. This repository is being built inside the hackathon window. Nothing in
 a finished claim.
 
 Working now:
-- Landing page and sign-in page, rewritten for Stellar (no Cardano code).
+- Landing page and sign-in page, rewritten for Stellar.
 - Gateway with `GET /api/health`, `GET /api/vaults`, `GET /api/vaults/:address`,
   `GET /api/vaults/:address/streams`.
 - USDC fixed point metering helpers with 7 tests.
