@@ -1,0 +1,31 @@
+import { z } from "zod";
+
+const CONTRACT_ID = /^C[A-Z2-7]{55}$/;
+const ACCOUNT_ID = /^G[A-Z2-7]{55}$/;
+const DECIMAL = /^\d+(\.\d+)?$/;
+
+const ConfigSchema = z.object({
+  PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
+  STELLAR_NETWORK: z.enum(["local", "testnet", "mainnet"]).default("testnet"),
+  STELLAR_RPC_URL: z.string().url().default("https://soroban-testnet.stellar.org"),
+  TOKEN_CODE: z.string().min(1).default("USDC"),
+  TOKEN_DECIMALS: z.coerce.number().int().min(0).max(18).default(7),
+  TOKEN_CONTRACT: z.string().regex(CONTRACT_ID).optional(),
+  PRICE_PER_TOKEN_USDC: z.string().regex(DECIMAL).default("0.0001"),
+  CHANNEL_CONTRACT: z.string().regex(CONTRACT_ID).optional(),
+  MERCHANT_ADDRESS: z.string().regex(ACCOUNT_ID).optional(),
+  COMMITMENT_PUBLIC_KEY: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  MPP_SECRET_KEY: z.string().min(16).optional(),
+});
+
+export type Config = z.infer<typeof ConfigSchema>;
+
+/** Reads and validates the gateway environment. Optional fields stay unset until deploy. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = ConfigSchema.safeParse(env);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    throw new Error(`Invalid gateway config:\n${lines.join("\n")}`);
+  }
+  return parsed.data;
+}
