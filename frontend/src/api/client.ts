@@ -1,4 +1,11 @@
-import type { Health, StreamRow, VaultSummary, VaultView } from "./types.js";
+import type {
+  ChannelSummary,
+  ChannelView,
+  DemoInfo,
+  Health,
+  SessionReceipt,
+  StreamRow,
+} from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -13,11 +20,11 @@ export class ApiError extends Error {
   }
 }
 
-function baseUrl(): string {
+export function apiBase(): string {
   return import.meta.env.VITE_API_BASE ?? "";
 }
 
-function readError(body: unknown, status: number): { code: string; message: string } {
+export function readError(body: unknown, status: number): { code: string; message: string } {
   if (typeof body === "object" && body !== null) {
     const record = body as Record<string, unknown>;
     const code = typeof record.code === "string" ? record.code : `http_${status}`;
@@ -28,11 +35,11 @@ function readError(body: unknown, status: number): { code: string; message: stri
   return { code: `http_${status}`, message: `The API returned ${status}.` };
 }
 
-async function get<T>(path: string): Promise<T> {
+async function request<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(`${baseUrl()}${path}`, { signal: controller.signal });
+    const response = await fetch(`${apiBase()}${path}`, { method, signal: controller.signal });
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const { code, message } = readError(body, response.status);
@@ -55,11 +62,18 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const api = {
-  health: () => get<Health>("/api/health"),
-  vaults: () => get<{ vaults: VaultSummary[] }>("/api/vaults"),
-  vault: (address: string) => get<VaultView>(`/api/vaults/${encodeURIComponent(address)}`),
+  health: () => request<Health>("/api/health"),
+  channels: () => request<{ channels: ChannelSummary[] }>("/api/channels"),
+  channel: (address: string) =>
+    request<ChannelView>(`/api/channels/${encodeURIComponent(address)}`),
   streams: (address: string, limit = 25) =>
-    get<{ streams: StreamRow[] }>(
-      `/api/vaults/${encodeURIComponent(address)}/streams?limit=${limit}`,
+    request<{ streams: StreamRow[] }>(
+      `/api/channels/${encodeURIComponent(address)}/streams?limit=${limit}`,
+    ),
+  demo: () => request<DemoInfo>("/api/demo"),
+  settleSession: (id: string) =>
+    request<{ receipt: SessionReceipt }>(
+      `/api/sessions/${encodeURIComponent(id)}/settle`,
+      "POST",
     ),
 };

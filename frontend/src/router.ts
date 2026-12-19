@@ -2,15 +2,18 @@ import { useEffect, useState } from "react";
 
 /** Hash routes keep the dashboard a static app, so no server rewrites are needed. */
 
-export type Route = { name: "vaults" } | { name: "vault"; address: string };
+export type Route =
+  | { name: "channels" }
+  | { name: "channel"; address: string }
+  | { name: "terminal" };
 
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#\/?/, "").replace(/\/$/, "");
-  if (path === "demo") return { name: "vault", address: "demo" };
-  if (path.startsWith("vault/")) {
-    return { name: "vault", address: decodeURIComponent(path.slice("vault/".length)) };
+  if (path === "terminal" || path === "demo") return { name: "terminal" };
+  if (path.startsWith("channel/")) {
+    return { name: "channel", address: decodeURIComponent(path.slice("channel/".length)) };
   }
-  return { name: "vaults" };
+  return { name: "channels" };
 }
 
 export function useRoute(): Route {
@@ -21,8 +24,4 @@ export function useRoute(): Route {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   return route;
-}
-
-export function navigate(path: string): void {
-  window.location.hash = path;
 }

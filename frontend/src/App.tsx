@@ -1,15 +1,49 @@
-import { StreamPage } from "./pages/StreamPage.js";
-import { VaultsPage } from "./pages/VaultsPage.js";
-import { useRoute } from "./router.js";
+import type { ChannelSummary, Health } from "./api/types.js";
+import { ChannelPage } from "./pages/ChannelPage.js";
+import { ChannelsPage } from "./pages/ChannelsPage.js";
+import { TerminalPage } from "./pages/TerminalPage.js";
+import { useRoute, type Route } from "./router.js";
 import { Sidebar } from "./Sidebar.js";
 import { StatusBar } from "./StatusBar.js";
-import { useHealth, useVaults } from "./useGateway.js";
+import { useChannels, useHealth } from "./useGateway.js";
+
+type PageProps = {
+  route: Route;
+  health: Health | null;
+  channels: ChannelSummary[];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+};
+
+function Page({ route, health, channels, loading, error, onRetry }: PageProps) {
+  if (route.name === "terminal") return <TerminalPage onMutated={onRetry} />;
+  if (route.name === "channel") return <ChannelPage address={route.address} onMutated={onRetry} />;
+  return (
+    <ChannelsPage
+      channels={channels}
+      health={health}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+    />
+  );
+}
+
+function Footer({ network }: { network: string | undefined }) {
+  return (
+    <footer className="footer">
+      <span>The budget rule lives in the Soroban channel contract, not in this page.</span>
+      <span>Glasswing · {network ?? "Stellar testnet"} · MPP</span>
+    </footer>
+  );
+}
 
 export default function App() {
   const route = useRoute();
   const health = useHealth();
-  const viewKey = route.name === "vault" ? `vault:${route.address}` : "vaults";
-  const fleet = useVaults(viewKey);
+  const viewKey = route.name === "channel" ? `channel:${route.address}` : route.name;
+  const fleet = useChannels(viewKey);
 
   const reload = () => {
     health.reload();
@@ -18,36 +52,30 @@ export default function App() {
 
   return (
     <div className="shell">
-      <Sidebar vaults={fleet.vaults} loading={fleet.loading} />
+      <Sidebar channels={fleet.channels} loading={fleet.loading} active={route} />
 
       <div className="workspace">
         <StatusBar
           health={health.health}
           healthError={health.error}
           onRetryHealth={health.reload}
-          vaultCount={fleet.loading ? null : fleet.vaults.length}
+          channelCount={fleet.loading ? null : fleet.channels.length}
         />
 
         <main className="main">
           <div className="view-enter" key={viewKey}>
-            {route.name === "vault" ? (
-              <StreamPage address={route.address} onMutated={reload} />
-            ) : (
-              <VaultsPage
-                vaults={fleet.vaults}
-                health={health.health}
-                loading={fleet.loading}
-                error={fleet.error}
-                onRetry={reload}
-              />
-            )}
+            <Page
+              route={route}
+              health={health.health}
+              channels={fleet.channels}
+              loading={fleet.loading}
+              error={fleet.error}
+              onRetry={reload}
+            />
           </div>
         </main>
 
-        <footer className="footer">
-          <span>The budget is enforced by the channel contract, not by this page.</span>
-          <span>Glasswing · {health.health?.network ?? "Stellar testnet"} · MPP</span>
-        </footer>
+        <Footer network={health.health?.network} />
       </div>
     </div>
   );

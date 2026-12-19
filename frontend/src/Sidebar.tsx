@@ -1,36 +1,39 @@
-import type { VaultSummary } from "./api/types.js";
+import type { ChannelSummary } from "./api/types.js";
 import { shortAddress } from "./lib/format.js";
+import type { Route } from "./router.js";
 import { Logo } from "./ui/Logo.js";
 
 type SidebarProps = {
-  vaults: VaultSummary[];
+  channels: ChannelSummary[];
   loading: boolean;
+  active: Route;
 };
 
-function VaultNav({ vaults }: { vaults: VaultSummary[] }) {
-  if (vaults.length === 0) {
-    return <p className="sidebar-note">No vaults yet. Open one to start a stream.</p>;
+function ChannelNav({ channels, active }: { channels: ChannelSummary[]; active: Route }) {
+  if (channels.length === 0) {
+    return <p className="sidebar-note">No channels yet. The demo channel appears after the gateway starts.</p>;
   }
+  const activeAddress = active.name === "channel" ? active.address : null;
   return (
-    <div className="vault-nav">
-      {vaults.map((vault) => (
+    <div className="channel-nav">
+      {channels.map((channel) => (
         <a
-          key={vault.address}
-          className="vault-nav-item"
-          href={`#/vault/${encodeURIComponent(vault.address)}`}
+          key={channel.address}
+          className={`channel-nav-item${channel.address === activeAddress ? " active" : ""}`}
+          href={`#/channel/${encodeURIComponent(channel.address)}`}
         >
-          <div>
-            <div className="vault-nav-name">{vault.label}</div>
-            <div className="vault-nav-addr mono">{shortAddress(vault.address)}</div>
+          <div className="channel-nav-body">
+            <div className="channel-nav-name">{channel.label}</div>
+            <div className="channel-nav-addr mono">{shortAddress(channel.address)}</div>
           </div>
-          <span className="status-dot" aria-hidden="true" />
+          <span className={`status-dot${channel.status === "open" ? "" : " frozen"}`} aria-hidden="true" />
         </a>
       ))}
     </div>
   );
 }
 
-export function Sidebar({ vaults, loading }: SidebarProps) {
+export function Sidebar({ channels, loading, active }: SidebarProps) {
   return (
     <aside className="sidebar">
       <div>
@@ -43,25 +46,26 @@ export function Sidebar({ vaults, loading }: SidebarProps) {
         </div>
 
         <nav className="nav" aria-label="Main">
-          <a className="nav-item" href="#/">
-            <span>Vaults</span>
-            {!loading ? <span className="nav-tag">{vaults.length}</span> : null}
+          <a className={`nav-item${active.name === "channels" ? " active" : ""}`} href="#/">
+            <span>Channels</span>
+            {!loading ? <span className="nav-tag">{channels.length}</span> : null}
           </a>
-          <a className="nav-item" href="#/vault/demo">
-            <span>Demo vault</span>
+          <a className={`nav-item${active.name === "terminal" ? " active" : ""}`} href="#/terminal">
+            <span>Live terminal</span>
             <span className="nav-tag">try</span>
           </a>
         </nav>
 
         <div className="sidebar-block">
-          <div className="sidebar-label">Your vaults</div>
-          <VaultNav vaults={vaults} />
+          <div className="sidebar-label">Open channels</div>
+          <ChannelNav channels={channels} active={active} />
         </div>
       </div>
 
       <div className="sidebar-foot">
         <p className="sidebar-note">
-          <strong>No wallet needed</strong> to read or try the demo vault.
+          <strong>No wallet needed</strong> to run the terminal demo. Close is simulated until
+          the channel contract is deployed.
         </p>
       </div>
     </aside>

@@ -4,7 +4,7 @@ type StatusBarProps = {
   health: Health | null;
   healthError: string | null;
   onRetryHealth: () => void;
-  vaultCount: number | null;
+  channelCount: number | null;
 };
 
 function StatusChips({ health }: { health: Health }) {
@@ -17,7 +17,7 @@ function StatusChips({ health }: { health: Health }) {
   );
 }
 
-export function StatusBar({ health, healthError, onRetryHealth, vaultCount }: StatusBarProps) {
+export function StatusBar({ health, healthError, onRetryHealth, channelCount }: StatusBarProps) {
   return (
     <header className="statusbar">
       <div className="statusbar-left">
@@ -34,7 +34,7 @@ export function StatusBar({ health, healthError, onRetryHealth, vaultCount }: St
 
       <div className="statusbar-right">
         <button type="button" className="chip chip-button" onClick={onRetryHealth}>
-          {vaultCount === null ? "refreshing" : `${vaultCount} vault${vaultCount === 1 ? "" : "s"}`}
+          {channelCount === null ? "refreshing" : `${channelCount} channel${channelCount === 1 ? "" : "s"}`}
         </button>
       </div>
     </header>

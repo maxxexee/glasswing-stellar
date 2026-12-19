@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "./api/client.js";
-import type { Health, VaultSummary } from "./api/types.js";
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import type { ChannelSummary, DemoInfo, Health } from "./api/types.js";
+import { messageOf } from "./lib/errors.js";
 
 /** Health is fetched once per mount, and again on demand. */
 export function useHealth() {
@@ -32,22 +29,22 @@ export function useHealth() {
   return { health, error, reload };
 }
 
-/** The vault list reloads when the viewed route changes or the user refreshes. */
-export function useVaults(dependency: string) {
-  const [vaults, setVaults] = useState<VaultSummary[]>([]);
+/** The channel list reloads when the viewed route changes or the user refreshes. */
+export function useChannels(dependency: string) {
+  const [channels, setChannels] = useState<ChannelSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     setLoading(true);
     api
-      .vaults()
+      .channels()
       .then((next) => {
-        setVaults(next.vaults);
+        setChannels(next.channels);
         setError(null);
       })
       .catch((cause: unknown) => {
-        setVaults([]);
+        setChannels([]);
         setError(messageOf(cause));
       })
       .finally(() => setLoading(false));
@@ -57,5 +54,30 @@ export function useVaults(dependency: string) {
     reload();
   }, [reload, dependency]);
 
-  return { vaults, loading, error, reload };
+  return { channels, loading, error, reload };
+}
+
+/** Terminal configuration: presets, price, budget, and the honest demo mode flags. */
+export function useDemoInfo() {
+  const [info, setInfo] = useState<DemoInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    api
+      .demo()
+      .then((next) => {
+        setInfo(next);
+        setError(null);
+      })
+      .catch((cause: unknown) => {
+        setInfo(null);
+        setError(messageOf(cause));
+      });
+  }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  return { info, error, reload };
 }

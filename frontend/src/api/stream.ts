@@ -1,0 +1,85 @@
+import { ApiError, apiBase, readError } from "./client.js";
+import type { StreamEvent } from "./types.js";
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+async function openResponse(presetId: string, signal: AbortSignal): Promise<Response | null> {
+  let response: Response;
+  try {
+    const url = `${apiBase()}/api/demo/stream?presetId=${encodeURIComponent(presetId)}`;
+    response = await fetch(url, { signal });
+  } catch (error: unknown) {
+    if (signal.aborted || isAbortError(error)) return null;
+    throw new ApiError(0, "api_unreachable", "Cannot reach the gateway. Check that it is running on port 4000.");
+  }
+  if (response.ok) return response;
+  const body: unknown = await response.json().catch(() => null);
+  const { code, message } = readError(body, response.status);
+  throw new ApiError(response.status, code, message);
+}
+
+function parseSseBlock(block: string): StreamEvent[] {
+  const events: StreamEvent[] = [];
+  for (const line of block.split("\n")) {
+    if (!line.startsWith("data: ")) continue;
+    try {
+      events.push(JSON.parse(line.slice(6)) as StreamEvent);
+    } catch {
+      throw new ApiError(0, "bad_stream", "The gateway sent an unreadable stream event.");
+    }
+  }
+  return events;
+}
+
+function drainFrames(input: string): { events: StreamEvent[]; rest: string } {
+  const events: StreamEvent[] = [];
+  let rest = input;
+  let splitAt = rest.indexOf("\n\n");
+  while (splitAt !== -1) {
+    events.push(...parseSseBlock(rest.slice(0, splitAt)));
+    rest = rest.slice(splitAt + 2);
+    splitAt = rest.indexOf("\n\n");
+  }
+  return { events, rest };
+}
+
+async function readChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  try {
+    const { done, value } = await reader.read();
+    if (done || signal.aborted) return null;
+    return value ?? null;
+  } catch (error: unknown) {
+    if (signal.aborted || isAbortError(error)) return null;
+    throw new ApiError(0, "stream_broken", "The stream stopped before the receipt.");
+  }
+}
+
+/** Reads the demo SSE stream as typed events. Aborting ends the generator quietly. */
+export async function* openDemoStream(
+  presetId: string,
+  signal: AbortSignal,
+): AsyncGenerator<StreamEvent> {
+  const response = await openResponse(presetId, signal);
+  if (!response) return;
+  const reader = response.body?.getReader();
+  if (!reader) throw new ApiError(0, "stream_missing", "The gateway returned no stream body.");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const chunk = await readChunk(reader, signal);
+      if (chunk === null) break;
+      buffer += decoder.decode(chunk, { stream: true });
+      const drained = drainFrames(buffer);
+      buffer = drained.rest;
+      for (const event of drained.events) yield event;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
