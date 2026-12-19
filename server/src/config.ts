@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const CONTRACT_ID = /^C[A-Z2-7]{55}$/;
 const ACCOUNT_ID = /^G[A-Z2-7]{55}$/;
+const SECRET_SEED = /^S[A-Z2-7]{55}$/;
 const DECIMAL = /^\d+(\.\d+)?$/;
 
 const ConfigSchema = z.object({
@@ -16,6 +17,10 @@ const ConfigSchema = z.object({
   MERCHANT_ADDRESS: z.string().regex(ACCOUNT_ID).optional(),
   COMMITMENT_PUBLIC_KEY: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   MPP_SECRET_KEY: z.string().min(16).optional(),
+  DEMO_BUDGET_USDC: z.string().regex(DECIMAL).default("0.02"),
+  DEMO_TOKEN_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(35),
+  DEMO_COMMITMENT_SECRET: z.string().regex(SECRET_SEED).optional(),
+  DEMO_CHANNEL_ADDRESS: z.string().regex(CONTRACT_ID).optional(),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

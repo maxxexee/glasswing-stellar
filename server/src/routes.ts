@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 
 import type { Config } from "./config.js";
-import type { VaultQuery } from "./store.js";
+import type { ChannelQuery } from "./store.js";
 import type { Health } from "./types.js";
 
 const DEFAULT_LIMIT = 25;
@@ -11,7 +11,7 @@ export function sendError(res: Response, status: number, code: string, message: 
   res.status(status).json({ code, message });
 }
 
-function healthPayload(config: Config, vaultCount: number): Health {
+function healthPayload(config: Config, channelCount: number): Health {
   return {
     ok: true,
     network: config.STELLAR_NETWORK,
@@ -21,7 +21,7 @@ function healthPayload(config: Config, vaultCount: number): Health {
       decimals: config.TOKEN_DECIMALS,
     },
     pricePerTokenUsdc: config.PRICE_PER_TOKEN_USDC,
-    vaultCount,
+    channelCount,
     configured: {
       channel: Boolean(config.CHANNEL_CONTRACT),
       mpp: Boolean(config.MPP_SECRET_KEY),
@@ -38,48 +38,48 @@ function listLimit(value: unknown): number {
 function addressParam(req: Request, res: Response): string | null {
   const address = req.params.address;
   if (typeof address !== "string" || address === "") {
-    sendError(res, 400, "bad_address", "Vault address is required.");
+    sendError(res, 400, "bad_address", "Channel address is required.");
     return null;
   }
   return address;
 }
 
-function healthHandler(config: Config, vaults: VaultQuery) {
+function healthHandler(config: Config, channels: ChannelQuery) {
   return async (_req: Request, res: Response): Promise<void> => {
-    res.json(healthPayload(config, (await vaults.list()).length));
+    res.json(healthPayload(config, (await channels.list()).length));
   };
 }
 
-function vaultsHandler(vaults: VaultQuery) {
+function channelsHandler(channels: ChannelQuery) {
   return async (_req: Request, res: Response): Promise<void> => {
-    res.json({ vaults: await vaults.list() });
+    res.json({ channels: await channels.list() });
   };
 }
 
-function vaultHandler(vaults: VaultQuery) {
+function channelHandler(channels: ChannelQuery) {
   return async (req: Request, res: Response): Promise<void> => {
     const address = addressParam(req, res);
     if (address === null) return;
-    const vault = await vaults.get(address);
-    if (!vault) {
-      sendError(res, 404, "vault_not_found", "No vault with that address.");
+    const channel = await channels.get(address);
+    if (!channel) {
+      sendError(res, 404, "channel_not_found", "No channel with that address.");
       return;
     }
-    res.json(vault);
+    res.json(channel);
   };
 }
 
-function streamsHandler(vaults: VaultQuery) {
+function streamsHandler(channels: ChannelQuery) {
   return async (req: Request, res: Response): Promise<void> => {
     const address = addressParam(req, res);
     if (address === null) return;
-    res.json({ streams: await vaults.streams(address, listLimit(req.query.limit)) });
+    res.json({ streams: await channels.streams(address, listLimit(req.query.limit)) });
   };
 }
 
-export function registerRoutes(app: Express, config: Config, vaults: VaultQuery): void {
-  app.get("/api/health", healthHandler(config, vaults));
-  app.get("/api/vaults", vaultsHandler(vaults));
-  app.get("/api/vaults/:address", vaultHandler(vaults));
-  app.get("/api/vaults/:address/streams", streamsHandler(vaults));
+export function registerRoutes(app: Express, config: Config, channels: ChannelQuery): void {
+  app.get("/api/health", healthHandler(config, channels));
+  app.get("/api/channels", channelsHandler(channels));
+  app.get("/api/channels/:address", channelHandler(channels));
+  app.get("/api/channels/:address/streams", streamsHandler(channels));
 }

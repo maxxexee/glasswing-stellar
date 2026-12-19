@@ -1,14 +1,8 @@
-import type { StreamRow, VaultSummary, VaultView } from "./types.js";
+import type { ChannelSummary, ChannelView, StreamRow } from "./types.js";
 
-/** Storage boundary. The gateway reads vaults through this seam, so the backend can change. */
-export type VaultQuery = {
-  list(): Promise<VaultSummary[]>;
-  get(address: string): Promise<VaultView | null>;
+/** Storage boundary. Routes read channels through this seam, so the backend can change. */
+export type ChannelQuery = {
+  list(): Promise<ChannelSummary[]>;
+  get(address: string): Promise<ChannelView | null>;
   streams(address: string, limit: number): Promise<StreamRow[]>;
-};
-
-export const emptyVaultQuery: VaultQuery = {
-  list: async () => [],
-  get: async () => null,
-  streams: async () => [],
 };
