@@ -1,117 +1,116 @@
 # Full Orbit plan
 
-## Event
+## Event and idea
 
-Stellar Hacks: Full Orbit, by the Stellar Development Foundation.
+Stellar Hacks: Full Orbit, December 14 to 29, 2026. 500 builds, 1,367 hackers, 10 prizes,
+10,000 USD in XLM. Judging: working product 30, innovation 25, market fit 25, code quality 20.
+Only work done in the window scores.
 
-- Submissions: December 14 to 29, 2026.
-- Prize pool: 10,000 USD in XLM, top 10 projects.
-- Judging: working product 30, innovation 25, market fit 25, code quality 20.
-- Only work done during the hackathon is scored.
-- Required: open-source repo, something that runs on Stellar with contract IDs or transaction
-  hashes, and a clear "How to run" section.
-- A demo video is optional.
+Full Orbit tiers: Mild, Medium, Spicy, Wild. There is no Hard tier. Wild is the top tier.
 
-## The idea
+Target: the Wild idea "Pay per token. Streaming micropayments for AI inference over MPP payment
+channels, metered by the second or by the token." It also covers the Medium idea "Agent wallet
+with real limits".
 
-From the Full Orbit Ideas tab, Wild level:
+## One sentence
 
-> Pay per token. Streaming micropayments for AI inference over MPP payment channels, metered by
-> the second or by the token.
+Glasswing is a Stellar channel where an agent streams USDC per token to one inference
+provider, inside a session budget enforced by a Soroban contract.
 
-This also covers the Medium idea "Agent wallet with real limits": a smart account that lets an
-agent pay over x402 or MPP, inside a budget and only to approved merchants.
+## What the demo does today
 
-The field is crowded with x402 paywalls, agent registries, and proof-of-reserves demos. Full
-Orbit lists those under "Already built (a lot)". Streaming per-token inference over an MPP
-session channel, with an on-chain budget, is the less crowded part of the board.
-
-## What Glasswing is
-
-One sentence: a vault where an agent streams USDC per token to one inference provider, inside a
-budget enforced by a Soroban contract.
-
-- Owner opens a channel with a session budget in USDC, one payee (the inference provider) and a
-  refund delay. The owner key can close and reclaim the unspent balance.
-- Agent holds a commitment key. It signs cumulative vouchers off chain for each token it receives.
-- Gateway asks for a 402 per token batch, verifies the voucher against the on-chain commitment
-  key, and releases the next tokens.
-- When the stream ends, the provider settles or closes on chain with the highest voucher. The
-  contract transfers the committed amount in USDC, capped at the session budget, and returns the
-  rest to the owner.
+1. The terminal asks the gateway for a stream: `GET /api/demo/stream?presetId=...`.
+2. The gateway sends a `challenge` event: 402 terms, price per token, budget, token cap, and
+   an initial zero commitment signed by the agent key.
+3. For each token, the gateway signs a new cumulative `chancmmt` commitment, verifies it,
+   records it, and sends the token plus updated meter values.
+4. If the next token would pass the budget, the engine stops and closes the session.
+5. If the user presses Walk away, the client aborts the stream. `POST /api/sessions/:id/settle`
+   closes with the latest commitment for delivered tokens only.
+6. The receipt shows tokens delivered, USDC paid, USDC left, the latest signature, and a
+   SIMULATED CLOSE tag until the contract is deployed.
 
 ## Architecture
 
 ```
-site/                 landing and sign-in pages
-frontend/             React dashboard: vault list, stream view, policy, proof
+site/                 landing and sign-in pages (static)
+frontend/             React dashboard under /app
+  src/api/            typed client and SSE reader
+  src/pages/          ChannelsPage, ChannelPage, TerminalPage, useTerminal
+  src/ui/             MeterPanel, TracePanel, ReceiptPanel, PresetPicker, ModeBanner
 server/               Express gateway
-  config.ts           validated env, optional values until deploy
-  metering.ts         USDC fixed point and per-token math (tested)
-  routes.ts           health, vaults, streams
-  store.ts            storage seam (file or sqlite comes next)
-  mpp/                MPP session server (next)
-  stellar/            RPC reads, close and settle (next)
+  src/commitment.ts    chancmmt XDR encode/decode and ed25519 sign/verify
+  src/meteredSession.ts pure session state machine, one commitment per token
+  src/demoService.ts   in-memory gateway, session and row storage, simulated close
+  src/demoStream.ts    SSE writer with abort handling
+  src/scriptedSource.ts scripted prompt presets (replace with a model adapter)
+  src/routes.ts        health and channel routes
 contracts/
-  glasswing-channel/  Soroban channel with a session budget (next)
+  glasswing-channel/   Soroban channel with session budget (fork)
+docs/                 rubric map, Base research, plan
 ```
 
-### Contract
+## Contract design
 
-Fork of `stellar-experimental/one-way-channel` (Apache-2.0, unaudited), kept compatible with
-`@stellar/mpp` channel mode:
+Fork of `stellar-experimental/one-way-channel` (Apache-2.0, unaudited), built with
+soroban-sdk 30.1.0. Keeps upstream ABI and storage keys for `@stellar/mpp` channel mode.
 
-- Same commitment format: XDR map with domain `chancmmt`, network id, channel address, amount.
-- Same getters the SDK reads: `balance`, `deposited`, `withdrawn`, `token`, `from`, `to`,
-  `refund_waiting_period`.
-- Same instance key `CloseEffectiveAtLedger` for close status.
-- Same `settle(amount, sig)` and `close(amount, sig)` entry points.
-- Added policy: `max_amount` set at construction. `settle` and `close` reject any commitment
-  above it. The payee is fixed as `to`. The owner can `close_start` and `refund` after the delay.
+- Constructor: `(token, from, commitment_key, to, amount, max_amount, refund_waiting_period)`.
+- `max_amount` is the session budget. Fixed at open, independent from the deposit.
+- `settle` and `close` reject any commitment above `max_amount` with
+  `Error::CommitmentExceedsBudget` (code 5).
+- `max_amount()` getter and `max_amount` field in the `Open` event.
+- Owner keeps `close_start` and `refund`. Payee keeps `settle` and `close`.
+- Commitments bind domain `chancmmt`, network id, channel address, and cumulative amount.
 
-Why a fork instead of the upstream contract alone: the upstream deposit is the only cap. The fork
-adds a named session budget and rejects any settlement that passes it, even if a compromised
-agent key signs a larger voucher.
+## Base structure we adopted
 
-### Gateway
+See `docs/BASE-RESEARCH.md`. From x402-stream: 402 challenge, live meter, protocol trace,
+walk away mid-answer, receipt, simulation mode, pure core with thin HTTP shell. From Base
+Micropayments: off-chain payments netted into one on-chain settlement. From Superfluid and
+zerohash: per-unit pricing with a session cap and a settlement unit.
 
-- `@stellar/mpp/channel/server` creates the 402 challenge and verifies each commitment.
-- Price per token is fixed by config (`PRICE_PER_TOKEN_USDC`, default 0.0001 USDC).
-- Each token request moves the cumulative commitment by one token price.
-- The gateway stores accepted commitments and stream rows, and can call
-  `closeWithLatestCommitment` when the stream ends.
-- The dashboard reads vault state from chain and stream rows from the gateway.
-
-### Demo path
-
-1. Open the demo vault. It shows the session budget, the payee, and the stream.
-2. Press Run stream. The agent asks the gateway for the next tokens.
-3. The page shows tokens arriving, the cumulative commitment rising, and the remaining budget.
-4. Press Settle. The close transaction lands on testnet. The page shows the hash and the
-   explorer link.
-5. A negative case: a voucher above the budget is rejected, and the page shows why.
+Stellar improvement: no tranche. Every token gets its own off-chain commitment, so walking
+away pays for exactly the delivered tokens. On Base, EIP-3009 authorizations require tranches
+that bound exposure to one tranche.
 
 ## Rubric map
 
-| Criterion | Points | What proves it |
+See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
+
+| Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | Deployed contract ID, live gateway, real testnet close hash, judge path that runs with no wallet |
-| Innovation | 25 | Streaming per-token inference over MPP session commitments with an on-chain session budget. Not an x402 paywall |
-| Market fit | 25 | AI agent teams that pay inference providers. Per-token cost control, no per-request fee, one allowlisted provider |
-| Code quality | 20 | Rust tests, Vitest tests, typed boundaries, small modules, honest limits section |
+| Working product | 30 | Local terminal, 29 server tests, 31 contract tests. Testnet deploy still missing. |
+| Innovation | 25 | Per-token MPP commitments plus on-chain session budget. No tranche. |
+| Market fit | 25 | AI agent operators paying inference providers with hard cost caps. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, slop check, honest limits, llms.txt. |
 
 ## Milestones
 
-- [x] Repo, site copy, dashboard shell, gateway skeleton, metering tests.
-- [ ] Contract: policy channel, unit tests covering budget, payee, refund, replay.
-- [ ] Testnet deploy: token, channel, gateway env.
-- [ ] Gateway: MPP session route, metering, stream store, close.
-- [ ] Demo agent and live dashboard stream.
-- [ ] Judge kit: proof table, limits, `llms.txt`, 3-minute video.
+- [x] Repo, site copy for Stellar, dashboard, gateway skeleton.
+- [x] Channel contract fork with `max_amount` policy, 31 tests, clippy clean.
+- [x] Commitment encoder, session engine, SSE demo, walk away, budget cap, 29 tests.
+- [x] Stellar-native dashboard: channels, live terminal, meter, trace, receipt.
+- [ ] Testnet deploy: USDC SAC, channel contract, real close transaction.
+- [ ] Wire gateway to chain for real `close` and explorer links.
+- [ ] Replace scripted source with an optional real model adapter.
+- [ ] Public URL, demo video, BUIDL page, filled proof table.
 
-## Known limits to state in the submission
+## Deploy next
 
-- The channel contract is unaudited.
-- Per-token rate is enforced by the gateway. The contract enforces the total budget and payee.
-- Testnet USDC only.
-- Refund delay and close rules follow the upstream channel model.
+1. Install Stellar CLI 30.x.
+2. Build wasm: `stellar contract build --manifest-path contracts/glasswing-channel/Cargo.toml`.
+3. Fund a testnet deployer with friendbot.
+4. Deploy channel with testnet USDC SAC and `max_amount = 200000` (0.02 USDC), depositing at
+   least 0.02 USDC.
+5. Set `CHANNEL_CONTRACT`, `MERCHANT_ADDRESS`, `COMMITMENT_PUBLIC_KEY` in `server/.env`.
+6. Add a `closeWithLatestCommitment` path to the gateway, record the transaction hash, and
+   switch the receipt to `mode: "onchain"`.
+
+## Known limits
+
+- Contract is unaudited.
+- Close is simulated in the demo.
+- Tokens are scripted, not live inference.
+- Storage is in memory.
+- Wallet sign-in is not wired.

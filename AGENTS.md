@@ -12,15 +12,18 @@ The gateway listens on http://127.0.0.1:4000. The dashboard is a separate Vite a
 cd frontend && npm ci && npm run dev
 ```
 
+Terminal: http://127.0.0.1:5173/app/#/terminal
+
 ## Environment variables
 
 Copy `server/.env.example` to `server/.env`. No secret values belong in this file or in git.
-The release env names are:
+The env names are:
 
 - `PORT`, `STELLAR_NETWORK`, `STELLAR_RPC_URL`
 - `TOKEN_CODE`, `TOKEN_DECIMALS`, `TOKEN_CONTRACT`, `PRICE_PER_TOKEN_USDC`
 - `CHANNEL_CONTRACT`, `MERCHANT_ADDRESS`, `COMMITMENT_PUBLIC_KEY`, `MPP_SECRET_KEY`
-- `COMMITMENT_SECRET` (local demo only)
+- `DEMO_BUDGET_USDC`, `DEMO_TOKEN_INTERVAL_MS`
+- `DEMO_COMMITMENT_SECRET`, `DEMO_CHANNEL_ADDRESS` (optional, local demo only)
 
 ## Rules for this repository
 
@@ -31,4 +34,6 @@ The release env names are:
 - Only work done inside the hackathon window counts. Do not copy files from other repos without
   rewriting them for Stellar.
 - Every claim in the README needs a command, a link, or a test next to it.
-- Run `npm test`, `npm run typecheck`, `npm run build`, and `cargo test` before reporting done.
+- Keep the demo honest: scripted tokens are labeled, simulated close is labeled SIMULATED.
+- Run before reporting done: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test`, `cd server && npm test && npm run typecheck`, `cd frontend && npm run build`.

@@ -1,0 +1,54 @@
+# Glasswing
+
+Streaming per-token payments for AI inference over Stellar MPP payment channels, with a
+session budget enforced by a Soroban contract. Built for Stellar Hacks: Full Orbit (Wild idea).
+
+## What works now (verified 2026-12-19)
+
+- Soroban channel contract in `contracts/glasswing-channel`: fork of one-way-channel with a
+  `max_amount` session budget. 31 cargo tests pass. Clippy clean. Not deployed yet.
+- Gateway in `server/`: Express + TypeScript. Signs real ed25519 chancmmt commitments (XDR map
+  with amount, channel, domain, network) per delivered token. Enforces the budget. Streams SSE
+  events. Walk away settles only delivered tokens. 29 Vitest tests pass, including HTTP tests.
+  6 metering tests plus 6 commitment tests, 9 session tests, 8 HTTP tests (4 suites total).
+- Dashboard in `frontend/`: React + Vite under `/app/`. Channels page, live terminal with
+  preset prompts, live meter, protocol trace, receipt, and channel detail with stream rows.
+  `npm run build` passes.
+- Landing and sign-in pages in `site/`: static HTML rewritten for Stellar and MPP.
+
+## What is not done
+
+- No testnet contract ID or transaction hash. Demo receipts say SIMULATED CLOSE.
+- Demo tokens are scripted, not a live model. The token source is replaceable.
+- Wallet sign-in buttons are placeholders.
+- Channel and session storage is in memory.
+
+## Run
+
+    cd server && npm ci && npm start
+    cd frontend && npm ci && npm run dev
+    open http://127.0.0.1:5173/app/#/terminal
+
+Checks:
+
+    cargo test
+    cargo clippy --all-targets -- -D warnings
+    cd server && npm test && npm run typecheck
+    cd frontend && npm run build
+
+## Protocol invariants
+
+- Commitment XDR: ScVal::Map of amount (i128), channel (Address), domain (symbol "chancmmt"),
+  network (BytesN<32> testnet passphrase hash). Keys sorted alphabetically.
+- Commitment signing key is ed25519, separate from the owner account.
+- One cumulative commitment is signed before each token is released.
+- Contract rejects settle or close above `max_amount` with Error::CommitmentExceedsBudget (5).
+- Demo defaults: price 0.0001 USDC per token, budget 0.02 USDC, 200 token cap, 7 decimals.
+
+## Where to look
+
+- `README.md`: overview and run steps.
+- `docs/DORAHACKS.md`: rubric map, judge path, proof table, 90 second demo script.
+- `docs/BASE-RESEARCH.md`: Base/EVM prior art and what was copied.
+- `docs/PLAN.md`: architecture, milestones, limits.
+- `contracts/glasswing-channel/README.md`: constructor ABI and deploy sketch.
