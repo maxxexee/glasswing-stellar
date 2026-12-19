@@ -1,0 +1,12 @@
+Glasswing channel contract
+
+Derived from stellar-experimental/one-way-channel
+https://github.com/stellar-experimental/one-way-channel
+Copyright Stellar Development Foundation and contributors
+Licensed under the Apache License, Version 2.0
+
+Changes for Glasswing:
+- Added the max_amount session budget to the constructor and Open event.
+- Added the MaxAmount storage key and the max_amount getter.
+- Added Error::CommitmentExceedsBudget and checks in settle and close.
+- Added tests for the budget, exact cap, over-cap rejection, and channel replay.
