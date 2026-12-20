@@ -14,6 +14,10 @@ cd frontend && npm ci && npm run dev
 
 Terminal: http://127.0.0.1:5173/app/#/terminal
 
+x402 endpoints: `GET /api/x402/stream?presetId=explain` returns 402 with
+`PAYMENT-REQUIRED`; `GET /api/x402/wallet` is the read-only limits view.
+Limits and x402 structure: `server/src/x402/`, `docs/X402-LIMITS.md`, `docs/BASE-RESEARCH.md`.
+
 ## Environment variables
 
 Copy `server/.env.example` to `server/.env`. No secret values belong in this file or in git.
@@ -24,6 +28,9 @@ The env names are:
 - `CHANNEL_CONTRACT`, `MERCHANT_ADDRESS`, `COMMITMENT_PUBLIC_KEY`, `MPP_SECRET_KEY`
 - `DEMO_BUDGET_USDC`, `DEMO_TOKEN_INTERVAL_MS`
 - `DEMO_COMMITMENT_SECRET`, `DEMO_CHANNEL_ADDRESS` (optional, local demo only)
+- `X402_MAX_PER_PAYMENT_USDC` (optional, defaults to `DEMO_BUDGET_USDC`)
+- `X402_MAX_CUMULATIVE_USDC` (default `1`), `X402_MAX_CUMULATIVE_WINDOW` (default `24h`)
+- `X402_SPEND_STORE_PATH` (optional JSON ledger, one writer process)
 
 ## Rules for this repository
 

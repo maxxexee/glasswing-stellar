@@ -2,12 +2,13 @@ import { useState } from "react";
 
 import type { DemoPreset } from "../api/types.js";
 import { Notice } from "../ui/Notice.js";
+import { LimitsPanel } from "../ui/LimitsPanel.js";
 import { MeterPanel } from "../ui/MeterPanel.js";
 import { ModeBanner } from "../ui/ModeBanner.js";
 import { PresetPicker } from "../ui/PresetPicker.js";
 import { ReceiptPanel } from "../ui/ReceiptPanel.js";
 import { TracePanel } from "../ui/TracePanel.js";
-import { useDemoInfo } from "../useGateway.js";
+import { useDemoInfo, useWalletLimits } from "../useGateway.js";
 import { useTerminal } from "./useTerminal.js";
 
 type ControlsProps = {
@@ -89,7 +90,13 @@ function StreamCard({ output, running }: { output: string; running: boolean }) {
   );
 }
 
-function TerminalLayout({ terminal }: { terminal: ReturnType<typeof useTerminal> }) {
+function TerminalLayout({
+  terminal,
+  limits,
+}: {
+  terminal: ReturnType<typeof useTerminal>;
+  limits: ReturnType<typeof useWalletLimits>;
+}) {
   const running = terminal.phase === "streaming";
   return (
     <div className="terminal-layout">
@@ -99,22 +106,22 @@ function TerminalLayout({ terminal }: { terminal: ReturnType<typeof useTerminal>
       </div>
       <div className="column">
         <MeterPanel meter={terminal.meter} phase={terminal.phase} />
+        <LimitsPanel limits={limits.limits} error={limits.error} />
         <TracePanel trace={terminal.trace} />
       </div>
     </div>
   );
 }
 
-export function TerminalPage({ onMutated }: { onMutated: () => void }) {
+function useTerminalPage(onMutated: () => void) {
   const demo = useDemoInfo();
   const terminal = useTerminal();
+  const limits = useWalletLimits(`${terminal.phase}:${terminal.receipt?.id ?? ""}`);
   const [selected, setSelected] = useState("explain");
   const presets = demo.info?.presets ?? [];
   const activeId = presets.some((preset) => preset.id === selected)
     ? selected
     : presets[0]?.id ?? "";
-  const running = terminal.phase === "streaming";
-
   const start = async () => {
     if (!activeId) return;
     await terminal.run(activeId);
@@ -124,7 +131,22 @@ export function TerminalPage({ onMutated }: { onMutated: () => void }) {
     await terminal.walkAway();
     onMutated();
   };
+  return {
+    demo,
+    terminal,
+    limits,
+    presets,
+    activeId,
+    setSelected,
+    start,
+    walk,
+    running: terminal.phase === "streaming",
+  };
+}
 
+export function TerminalPage({ onMutated }: { onMutated: () => void }) {
+  const { demo, terminal, limits, presets, activeId, setSelected, start, walk, running } =
+    useTerminalPage(onMutated);
   return (
     <div className="page">
       <TerminalHeader />
@@ -149,7 +171,7 @@ export function TerminalPage({ onMutated }: { onMutated: () => void }) {
       ) : (
         <p className="muted">Loading presets from the gateway…</p>
       )}
-      <TerminalLayout terminal={terminal} />
+      <TerminalLayout terminal={terminal} limits={limits} />
     </div>
   );
 }

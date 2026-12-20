@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "./api/client.js";
-import type { ChannelSummary, DemoInfo, Health } from "./api/types.js";
+import type { ChannelSummary, DemoInfo, Health, WalletLimits } from "./api/types.js";
 import { messageOf } from "./lib/errors.js";
 
 /** Health is fetched once per mount, and again on demand. */
@@ -80,4 +80,29 @@ export function useDemoInfo() {
   }, [reload]);
 
   return { info, error, reload };
+}
+
+/** Saved agent wallet policy and rolling spend. Refreshes when a stream changes phase. */
+export function useWalletLimits(dependency: string) {
+  const [limits, setLimits] = useState<WalletLimits | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    api
+      .walletLimits()
+      .then((next) => {
+        setLimits(next);
+        setError(null);
+      })
+      .catch((cause: unknown) => {
+        setLimits(null);
+        setError(messageOf(cause));
+      });
+  }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload, dependency]);
+
+  return { limits, error, reload };
 }

@@ -131,3 +131,24 @@ export type TokenEvent = {
 
 export type ReceiptEvent = { type: "receipt"; receipt: SessionReceipt };
 export type StreamEvent = ChallengeEvent | TokenEvent | ReceiptEvent;
+
+export type WalletLimits = {
+  wallet: { id: string; name: string; address: string };
+  policy: {
+    savedLimitUsdc: string;
+    windowMs: number;
+    maxAmountPerPaymentUsdc: string | null;
+    allowedNetworks: string[];
+    allowedAssets: string[];
+    allowedPayees: string[];
+    approachingLimitThresholds: number[];
+  };
+  spend: { spentInWindowUsdc: string; pendingUsdc: string; remainingUsdc: string };
+  ledger: Array<{
+    amountUsdc: string;
+    asset: string;
+    network: string;
+    payTo: string;
+    at: string;
+  }>;
+};

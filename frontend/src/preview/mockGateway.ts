@@ -12,6 +12,8 @@ import type {
   StreamRow,
   TokenEvent,
 } from "../api/types.js";
+import { formatUnits } from "./units.js";
+import { createPreviewWallet } from "./walletMock.js";
 
 const DECIMALS = 7;
 const PRICE_USDC = "0.0001";
@@ -102,13 +104,6 @@ function tokenize(text: string): string[] {
 
 const PRESET_TOKENS = new Map(PRESETS.map((preset) => [preset.id, tokenize(preset.text)]));
 
-function formatUnits(units: bigint): string {
-  const scale = 10n ** BigInt(DECIMALS);
-  const whole = units / scale;
-  const frac = (units % scale).toString().padStart(DECIMALS, "0").replace(/0+$/, "");
-  return frac ? `${whole}.${frac}` : whole.toString();
-}
-
 function makeSignature(): string {
   const bytes = new Uint8Array(64);
   crypto.getRandomValues(bytes);
@@ -137,6 +132,7 @@ type PreviewSession = {
 
 const sessions = new Map<string, PreviewSession>();
 const rows: StreamRow[] = [];
+const wallet = createPreviewWallet(BUDGET_UNITS, PROVIDER, COMMITMENT_KEY);
 let latestSessionId: string | null = null;
 let installed = false;
 const channelCreatedAt = new Date(Date.now() - 18 * 60_000).toISOString();
@@ -175,6 +171,7 @@ function settleSession(id: string, outcome: SessionOutcome): SessionReceipt | nu
   session.stopped = true;
   session.endedAt = new Date().toISOString();
   session.receipt = buildReceipt(session, outcome);
+  wallet.settle(session.committed, session.endedAt);
   return session.receipt;
 }
 
@@ -214,6 +211,7 @@ function seedHistory(): void {
   });
   session.endedAt = new Date(started.getTime() + tokens.length * INTERVAL_MS).toISOString();
   session.receipt = buildReceipt(session, "completed");
+  wallet.seed(session.committed, session.endedAt);
   latestSessionId = session.id;
 }
 seedHistory();
@@ -258,6 +256,7 @@ function startSession(presetId: string): ChallengeEvent | null {
   };
   sessions.set(id, session);
   latestSessionId = id;
+  wallet.beginSession();
   return challengeFor(session);
 }
 
@@ -432,14 +431,10 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function handleApi(url: URL, init?: RequestInit): Response {
-  const method = (init?.method ?? "GET").toUpperCase();
-  const path = url.pathname;
-
-  if (method === "GET" && path === "/api/health") return jsonResponse(health());
-  if (method === "GET" && path === "/api/channels") return jsonResponse({ channels: channelSummaries() });
-  if (method === "GET" && path === "/api/demo") return jsonResponse(demoInfo());
-
+function handleChannelApi(method: string, path: string, url: URL): Response | null {
+  if (method === "GET" && path === "/api/channels") {
+    return jsonResponse({ channels: channelSummaries() });
+  }
   const streamsMatch = /^\/api\/channels\/([^/]+)\/streams$/.exec(path);
   if (method === "GET" && streamsMatch) {
     const address = decodeURIComponent(streamsMatch[1] ?? "");
@@ -447,18 +442,30 @@ function handleApi(url: URL, init?: RequestInit): Response {
     const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(limit, ROW_LIMIT) : 25;
     return jsonResponse({ streams: streamRows(address, safeLimit) });
   }
-
   const channelMatch = /^\/api\/channels\/([^/]+)$/.exec(path);
-  if (method === "GET" && channelMatch) {
-    const address = decodeURIComponent(channelMatch[1] ?? "");
-    if (address !== CHANNEL_ADDRESS) {
-      return jsonResponse({ code: "channel_not_found", message: "No channel with that address." }, 404);
-    }
-    return jsonResponse(channelView());
+  if (method !== "GET" || !channelMatch) return null;
+  const address = decodeURIComponent(channelMatch[1] ?? "");
+  if (address !== CHANNEL_ADDRESS) {
+    return jsonResponse({ code: "channel_not_found", message: "No channel with that address." }, 404);
   }
+  return jsonResponse(channelView());
+}
+
+function handleApi(url: URL, init?: RequestInit): Response {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const path = url.pathname;
+
+  if (method === "GET" && path === "/api/health") return jsonResponse(health());
+  if (method === "GET" && path === "/api/demo") return jsonResponse(demoInfo());
+  if (method === "GET" && path === "/api/x402/wallet") return jsonResponse(wallet.view());
+  const channelResponse = handleChannelApi(method, path, url);
+  if (channelResponse) return channelResponse;
 
   if (method === "GET" && path === "/api/demo/stream") {
     const presetId = url.searchParams.get("presetId") ?? "";
+    if (!wallet.canOpen()) {
+      return jsonResponse({ code: "cumulative_cap", message: "Agent wallet rolling limit reached." }, 402);
+    }
     const challenge = startSession(presetId);
     if (!challenge) {
       return jsonResponse({ code: "invalid_preset", message: "Pick a preset from GET /api/demo." }, 400);

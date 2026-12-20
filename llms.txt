@@ -1,27 +1,50 @@
 # Glasswing
 
-Streaming per-token payments for AI inference over Stellar MPP payment channels, with a
-session budget enforced by a Soroban contract. Built for Stellar Hacks: Full Orbit (Wild idea).
+x402 limits and streaming layer for AI agents on Stellar. An agent wallet has a saved rolling
+budget and spend controls. A Stellar payment channel pays per token to one inference provider
+inside a session budget enforced by a Soroban contract. Built for Stellar Hacks: Full Orbit
+(Wild idea).
 
-## What works now (verified 2026-12-19)
+## What works now (verified 2026-12-20)
 
 - Soroban channel contract in `contracts/glasswing-channel`: fork of one-way-channel with a
   `max_amount` session budget. 31 cargo tests pass. Clippy clean. Not deployed yet.
-- Gateway in `server/`: Express + TypeScript. Signs real ed25519 chancmmt commitments (XDR map
-  with amount, channel, domain, network) per delivered token. Enforces the budget. Streams SSE
-  events. Walk away settles only delivered tokens. 29 Vitest tests pass, including HTTP tests.
-  6 metering tests plus 6 commitment tests, 9 session tests, 8 HTTP tests (4 suites total).
-- Dashboard in `frontend/`: React + Vite under `/app/`. Channels page, live terminal with
-  preset prompts, live meter, protocol trace, receipt, and channel detail with stream rows.
-  `npm run build` passes.
+- Gateway in `server/`: Express + TypeScript. 49 Vitest tests pass, typecheck clean.
+  - Streaming: signs real ed25519 chancmmt commitments per delivered token (XDR map with
+    amount, channel, domain, network), enforces the budget, streams SSE events, walk away
+    settles only delivered tokens, close is SIMULATED.
+  - Limits: `server/src/x402/` has official CDP-style spend controls (per-payment cap,
+    rolling cumulative cap, allowlists, 80/95% approaching callbacks, typed error codes),
+    agent wallet with no starter allowance, pending reservations, optional JSON durable
+    ledger, and x402 v2 402 quote plus signed payment payload verification.
+- Dashboard in `frontend/`: React + Vite under `/app/`. Channels page, live terminal, live
+  meter, Agent wallet limits panel, protocol trace, receipt, channel detail. Build passes.
+  Standalone preview `site/dashboard.html` rebuilt (287 KB).
 - Landing and sign-in pages in `site/`: static HTML rewritten for Stellar and MPP.
+
+## x402 endpoints
+
+    GET /api/x402/stream?presetId=explain
+      No header: HTTP 402 + base64 PAYMENT-REQUIRED.
+      With PAYMENT-SIGNATURE: verifies signed stellar-channel-open proof, wallet policy,
+      and reservation, then returns SSE stream.
+    GET /api/x402/wallet
+      Read-only policy, rolling spend, pending holds, remaining budget, ledger rows.
+    GET /api/demo/stream?presetId=explain
+      Trusted demo SSE path. Uses the same wallet limits without an HTTP signature.
 
 ## What is not done
 
 - No testnet contract ID or transaction hash. Demo receipts say SIMULATED CLOSE.
+- No successful PAYMENT-RESPONSE header until real on-chain close.
 - Demo tokens are scripted, not a live model. The token source is replaceable.
 - Wallet sign-in buttons are placeholders.
-- Channel and session storage is in memory.
+- Session and stream row storage is in memory. Wallet ledger persistence is optional JSON
+  with one writer.
+- Rolling 24h wallet limit is off chain. Contract enforces session max_amount, payee, token.
+- x402 scheme `glasswing-channel` is custom, modeled on batch-settlement. Not official EVM
+  batch-settlement and not @x402/stellar exact.
+- Demo agent wallet is configured and held by the server operator.
 
 ## Run
 
@@ -43,12 +66,35 @@ Checks:
 - Commitment signing key is ed25519, separate from the owner account.
 - One cumulative commitment is signed before each token is released.
 - Contract rejects settle or close above `max_amount` with Error::CommitmentExceedsBudget (5).
+- x402 v2 headers: PAYMENT-REQUIRED, PAYMENT-SIGNATURE, PAYMENT-RESPONSE (failure only today).
+- x402 quote is single-use, expires in 5 minutes, and sets network stellar:testnet,
+  asset testnet USDC SAC, and amount equal to the full session budget.
+- Wallet reserves the full session budget before signing. One ledger entry is captured at
+  close for delivered tokens; per-token vouchers do not create another debit.
+- Wallet with no saved policy is refused. Saved limit defaults: 1 USDC per rolling 24h,
+  per-payment cap = DEMO_BUDGET_USDC (0.02). Env: X402_MAX_PER_PAYMENT_USDC,
+  X402_MAX_CUMULATIVE_USDC, X402_MAX_CUMULATIVE_WINDOW, X402_SPEND_STORE_PATH.
 - Demo defaults: price 0.0001 USDC per token, budget 0.02 USDC, 200 token cap, 7 decimals.
+
+## Official structure sources
+
+- Coinbase CDP x402 spend controls and example:
+  https://docs.cdp.coinbase.com/x402/core-concepts/cdp-sdk
+  https://github.com/coinbase/cdp-sdk/blob/main/typescript/packages/cdp-sdk/src/x402/guardrails/types.ts
+- Wallet MCP agent wallet rules:
+  https://docs.cdp.coinbase.com/x402/agentic-accounts/agentic-wallet
+- Base Account Spend Permissions:
+  https://docs.cdp.coinbase.com/wallets/using-wallets/spend-permissions
+- x402 v2 HTTP transport:
+  https://github.com/coinbase/x402/blob/main/specs/transports-v2/http.md
+- Official Stellar x402 exact scheme (not streaming):
+  https://github.com/x402-foundation/x402/blob/main/typescript/packages/mechanisms/stellar/README.md
 
 ## Where to look
 
 - `README.md`: overview and run steps.
+- `docs/X402-LIMITS.md`: x402 flow, headers, message format, errors, limits.
+- `docs/BASE-RESEARCH.md`: official sources and mapping to Glasswing.
 - `docs/DORAHACKS.md`: rubric map, judge path, proof table, 90 second demo script.
-- `docs/BASE-RESEARCH.md`: Base/EVM prior art and what was copied.
 - `docs/PLAN.md`: architecture, milestones, limits.
 - `contracts/glasswing-channel/README.md`: constructor ABI and deploy sketch.

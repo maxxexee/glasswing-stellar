@@ -7,7 +7,7 @@ const PHASE_LABEL: Record<TerminalPhase, string> = {
   settled: "closed",
 };
 
-function meterTone(used: number): string {
+export function meterTone(used: number): string {
   if (used >= 100) return "meter full";
   if (used >= 80) return "meter warn";
   return "meter";

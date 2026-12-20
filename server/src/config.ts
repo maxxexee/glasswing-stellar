@@ -4,6 +4,7 @@ const CONTRACT_ID = /^C[A-Z2-7]{55}$/;
 const ACCOUNT_ID = /^G[A-Z2-7]{55}$/;
 const SECRET_SEED = /^S[A-Z2-7]{55}$/;
 const DECIMAL = /^\d+(\.\d+)?$/;
+const DURATION = /^\d+(?:\.\d+)?\s*(?:ms|s|m|h|d)$/i;
 
 const ConfigSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
@@ -21,6 +22,10 @@ const ConfigSchema = z.object({
   DEMO_TOKEN_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(35),
   DEMO_COMMITMENT_SECRET: z.string().regex(SECRET_SEED).optional(),
   DEMO_CHANNEL_ADDRESS: z.string().regex(CONTRACT_ID).optional(),
+  X402_MAX_PER_PAYMENT_USDC: z.string().regex(DECIMAL).optional(),
+  X402_MAX_CUMULATIVE_USDC: z.string().regex(DECIMAL).default("1"),
+  X402_MAX_CUMULATIVE_WINDOW: z.string().regex(DURATION).default("24h"),
+  X402_SPEND_STORE_PATH: z.string().min(1).optional(),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

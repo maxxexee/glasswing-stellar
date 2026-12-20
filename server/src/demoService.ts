@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { Keypair, StrKey, hash } from "@stellar/stellar-sdk";
+import { Keypair } from "@stellar/stellar-sdk";
 
 import { buildCommitmentXdr, signCommitment, verifyCommitment } from "./commitment.js";
 import type { Config } from "./config.js";
+import { SIMULATED_NOTE, deriveAccount, deriveContract, type SessionEntry } from "./demoSupport.js";
 import { formatUnits, parseUnits, pricePerTokenUnits } from "./metering.js";
 import {
   MeteredSession,
@@ -29,27 +30,7 @@ import type {
 const DEMO_LABEL = "Demo inference channel";
 const ROW_LIMIT = 240;
 const REFUND_WAITING_LEDGERS = 17_280;
-export const SIMULATED_NOTE =
-  "Simulated close. No channel contract is deployed yet. This receipt is not an on-chain transaction.";
-
-type SessionEntry = {
-  engine: MeteredSession;
-  presetId: string;
-  createdAt: string;
-};
-
-export type DemoGatewayOptions = {
-  now?: () => Date;
-  newId?: () => string;
-};
-
-function deriveContract(network: Network): string {
-  return StrKey.encodeContract(hash(Buffer.from(`glasswing-demo-channel:${network}`)));
-}
-
-function deriveAccount(role: string): string {
-  return StrKey.encodeEd25519PublicKey(hash(Buffer.from(`glasswing-demo-${role}`)));
-}
+export type DemoGatewayOptions = { now?: () => Date; newId?: () => string };
 
 /**
  * In-memory demo gateway. It signs real chancmmt commitments with a Stellar key
@@ -64,13 +45,13 @@ export class DemoGateway implements ChannelQuery {
   private readonly decimals: number;
   private readonly priceUsdc: string;
   private readonly budgetUsdc: string;
-  private readonly priceUnits: bigint;
-  private readonly budgetUnits: bigint;
+  readonly priceUnitsValue: bigint;
+  readonly budgetUnitsValue: bigint;
   private readonly owner: string;
-  private readonly merchant: string;
+  readonly merchantAddress: string;
   private readonly createdAt: string;
   private readonly commitmentSecret: string;
-  private readonly commitmentKey: string;
+  readonly commitmentPublicKey: string;
   private readonly now: () => Date;
   private readonly newId: () => string;
   private readonly sessions = new Map<string, SessionEntry>();
@@ -83,17 +64,17 @@ export class DemoGateway implements ChannelQuery {
     this.decimals = config.TOKEN_DECIMALS;
     this.priceUsdc = config.PRICE_PER_TOKEN_USDC;
     this.budgetUsdc = config.DEMO_BUDGET_USDC;
-    this.priceUnits = pricePerTokenUnits(this.priceUsdc, this.decimals);
-    this.budgetUnits = parseUnits(this.budgetUsdc, this.decimals);
+    this.priceUnitsValue = pricePerTokenUnits(this.priceUsdc, this.decimals);
+    this.budgetUnitsValue = parseUnits(this.budgetUsdc, this.decimals);
     this.tokenIntervalMs = config.DEMO_TOKEN_INTERVAL_MS;
     this.channelAddress = config.DEMO_CHANNEL_ADDRESS ?? deriveContract(this.network);
     this.owner = deriveAccount("owner");
-    this.merchant = deriveAccount("provider");
+    this.merchantAddress = deriveAccount("provider");
     this.now = options.now ?? (() => new Date());
     this.newId = options.newId ?? (() => randomUUID());
     this.createdAt = this.now().toISOString();
     this.commitmentSecret = config.DEMO_COMMITMENT_SECRET ?? Keypair.random().secret();
-    this.commitmentKey = Keypair.fromSecret(this.commitmentSecret).publicKey();
+    this.commitmentPublicKey = Keypair.fromSecret(this.commitmentSecret).publicKey();
   }
 
   info(): DemoInfo {
@@ -119,8 +100,8 @@ export class DemoGateway implements ChannelQuery {
       network: this.network,
       presetId,
       tokens,
-      pricePerTokenUnits: this.priceUnits,
-      budgetUnits: this.budgetUnits,
+      pricePerTokenUnits: this.priceUnitsValue,
+      budgetUnits: this.budgetUnitsValue,
       signer,
       now: this.now,
     });
@@ -167,7 +148,7 @@ export class DemoGateway implements ChannelQuery {
       {
         address: this.channelAddress,
         label: DEMO_LABEL,
-        merchant: this.merchant,
+        merchant: this.merchantAddress,
         status: "open",
         createdAt: this.createdAt,
       },
@@ -187,18 +168,18 @@ export class DemoGateway implements ChannelQuery {
       status: "open",
       explorerUrl: null,
       owner: this.owner,
-      merchant: this.merchant,
+      merchant: this.merchantAddress,
       budgetUsdc: this.budgetUsdc,
       committedUsdc: formatUnits(committed, this.decimals),
       withdrawnUsdc: formatUnits(withdrawn, this.decimals),
-      leftUsdc: formatUnits(this.budgetUnits - committed, this.decimals),
+      leftUsdc: formatUnits(this.budgetUnitsValue - committed, this.decimals),
       tokens,
       policy: {
         sessionBudgetUsdc: this.budgetUsdc,
         pricePerTokenUsdc: this.priceUsdc,
-        payee: this.merchant,
+        payee: this.merchantAddress,
         refundWaitingLedgers: REFUND_WAITING_LEDGERS,
-        commitmentKey: this.commitmentKey,
+        commitmentKey: this.commitmentPublicKey,
       },
     };
   }
@@ -216,7 +197,7 @@ export class DemoGateway implements ChannelQuery {
         network: this.network,
       });
       const signature = signCommitment(this.commitmentSecret, payload);
-      if (!verifyCommitment(this.commitmentKey, payload, signature)) {
+      if (!verifyCommitment(this.commitmentPublicKey, payload, signature)) {
         throw new Error("Generated commitment failed local verification.");
       }
       return { amountUnits, signature };
@@ -252,12 +233,12 @@ export class DemoGateway implements ChannelQuery {
       scheme: "channel",
       asset: this.config.TOKEN_CODE,
       pricePerTokenUsdc: this.priceUsdc,
-      pricePerTokenUnits: this.priceUnits.toString(),
+      pricePerTokenUnits: this.priceUnitsValue.toString(),
       budgetUsdc: this.budgetUsdc,
-      budgetUnits: this.budgetUnits.toString(),
+      budgetUnits: this.budgetUnitsValue.toString(),
       maxTokens: engine.maxTokens,
       totalTokens: snapshot.totalTokens,
-      commitmentKey: this.commitmentKey,
+      commitmentKey: this.commitmentPublicKey,
       initialCommitment: this.commitmentView(snapshot),
     };
   }

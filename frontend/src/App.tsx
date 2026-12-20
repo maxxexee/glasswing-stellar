@@ -33,7 +33,7 @@ function Page({ route, health, channels, loading, error, onRetry }: PageProps) {
 function Footer({ network }: { network: string | undefined }) {
   return (
     <footer className="footer">
-      <span>The budget rule lives in the Soroban channel contract, not in this page.</span>
+      <span>Session budget: Soroban contract. Rolling wallet limit: gateway policy.</span>
       <span>Glasswing · {network ?? "Stellar testnet"} · MPP</span>
     </footer>
   );

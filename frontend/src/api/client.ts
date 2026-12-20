@@ -5,6 +5,7 @@ import type {
   Health,
   SessionReceipt,
   StreamRow,
+  WalletLimits,
 } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -71,6 +72,7 @@ export const api = {
       `/api/channels/${encodeURIComponent(address)}/streams?limit=${limit}`,
     ),
   demo: () => request<DemoInfo>("/api/demo"),
+  walletLimits: () => request<WalletLimits>("/api/x402/wallet"),
   settleSession: (id: string) =>
     request<{ receipt: SessionReceipt }>(
       `/api/sessions/${encodeURIComponent(id)}/settle`,
