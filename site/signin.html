@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sign in &middot; Glasswing</title>
-  <meta name="description" content="Sign in to Glasswing with a Stellar wallet, or open the demo vault and stream a per-token payment with no wallet." />
+  <meta name="description" content="Sign in to Glasswing with a Stellar wallet, or open the live terminal and stream a per-token payment with no wallet." />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -16,32 +16,48 @@
           colors: {
             royal: { DEFAULT: '#0B38E8', deep: '#0624A8', dark: '#04197A', light: '#3B66FF' },
             alabaster: '#F6F8FC',
-            ink: { DEFAULT: '#0D152E', muted: '#5A6582' },
+            ink: { DEFAULT: '#0D152E', muted: '#5A6582' }
           },
           fontFamily: {
             serif: ['"Instrument Serif"', 'Georgia', 'serif'],
             sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'monospace'],
+            mono: ['"JetBrains Mono"', 'monospace']
           },
           boxShadow: {
             card: '0 10px 30px -12px rgba(13, 21, 46, 0.10)',
-            row: '0 14px 30px -18px rgba(11, 56, 232, 0.55)',
-          },
-        },
-      },
+            row: '0 14px 30px -18px rgba(11, 56, 232, 0.55)'
+          }
+        }
+      }
     };
   </script>
   <style>
     [hidden] { display: none !important; }
+
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
       background-color: #F6F8FC;
       color: #0D152E;
       -webkit-font-smoothing: antialiased;
     }
+
     .auth-art {
-      background: radial-gradient(120% 90% at 18% 8%, #2A5BFF 0%, #0B38E8 36%, #04197A 100%);
+      background:
+        radial-gradient(120% 90% at 18% 8%, #2A5BFF 0%, #0B38E8 36%, #04197A 100%);
     }
+
+    /* Soft squared vignette: each edge dissolves into the panel blue. */
+    #art-media {
+      -webkit-mask-image:
+        linear-gradient(to right, transparent 0%, #000 26%, #000 74%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, #000 26%, #000 74%, transparent 100%);
+      -webkit-mask-composite: source-in;
+      mask-image:
+        linear-gradient(to right, transparent 0%, #000 26%, #000 74%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, #000 26%, #000 74%, transparent 100%);
+      mask-composite: intersect;
+    }
+
     .auth-grid {
       background-image:
         linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
@@ -50,151 +66,367 @@
       -webkit-mask-image: radial-gradient(75% 65% at 55% 40%, #000 20%, transparent 100%);
       mask-image: radial-gradient(75% 65% at 55% 40%, #000 20%, transparent 100%);
     }
+
     .wallet-row {
-      display: flex; align-items: center; gap: 12px; width: 100%; height: 50px;
-      padding: 0 12px; background: #fff; border: 1px solid rgba(13, 21, 46, 0.12);
-      border-radius: 10px; transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
-      font-size: 14px; font-weight: 600; text-align: left; cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      height: 50px;
+      padding: 0 12px;
+      background: #fff;
+      border: 1px solid rgba(13, 21, 46, 0.12);
+      border-radius: 10px;
+      text-align: left;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+      cursor: pointer;
     }
-    .wallet-row:hover { border-color: rgba(11, 56, 232, 0.45); box-shadow: 0 0 0 3px rgba(11, 56, 232, 0.08); transform: translateY(-1px); }
-    .wallet-row:disabled { opacity: 0.55; cursor: wait; transform: none; }
+
+    .wallet-row:hover:not(:disabled) {
+      border-color: rgba(11, 56, 232, 0.45);
+      box-shadow: 0 14px 30px -18px rgba(11, 56, 232, 0.55);
+    }
+
+    .wallet-row:focus-visible,
+    .demo-card:focus-visible,
+    .connect-button:focus-visible {
+      outline: 2px solid #0B38E8;
+      outline-offset: 2px;
+    }
+
+    .wallet-row:disabled { opacity: 0.6; cursor: progress; }
+
     .wallet-mark {
-      width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center;
-      justify-content: center; background: #EAF0FF; color: #0B38E8; font-weight: 700; font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      flex: none;
+      border-radius: 8px;
+      background: #EAF0FF;
+      color: #0B38E8;
+      font-size: 13px;
+      font-weight: 700;
     }
-    .tag { margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: #5A6582; border: 1px solid rgba(13,21,46,0.12); border-radius: 999px; padding: 2px 7px; }
-    .tag[data-detected="true"] { color: #0B38E8; border-color: rgba(11,56,232,0.3); background: rgba(11,56,232,0.06); }
+
+    .wallet-tag { color: #5A6582; }
+    .wallet-tag[data-detected="true"] { color: #0B38E8; }
+
+    .demo-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 12px;
+      background: #fff;
+      border: 1px solid rgba(11, 56, 232, 0.22);
+      border-radius: 12px;
+      text-align: left;
+      transition: border-color 0.18s ease, background-color 0.18s ease;
+      cursor: pointer;
+    }
+
+    .demo-card:hover { border-color: rgba(11, 56, 232, 0.5); background: rgba(11, 56, 232, 0.03); }
+
+    .connect-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      height: 44px;
+      padding: 0 16px;
+      border: 1px solid #0B38E8;
+      border-radius: 10px;
+      background: #0B38E8;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      transition: background-color 0.18s ease;
+      cursor: pointer;
+    }
+
+    .connect-button:hover { background: #0624A8; }
+
+    #art-video {
+      opacity: 0;
+      transition: opacity 0.8s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
   </style>
 </head>
 <body>
-  <main class="min-h-screen grid lg:grid-cols-[1.05fr_1fr]">
-    <!-- Art panel -->
-    <section class="auth-art relative hidden lg:flex flex-col justify-between overflow-hidden p-12 text-white">
-      <div class="auth-grid absolute inset-0" aria-hidden="true"></div>
-      <a href="/index.html" class="relative z-10 inline-flex items-center gap-2.5 w-fit">
-        <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <path d="M16 15C10 4 2 5 3 12C3.8 17 10 19 16 16Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-          <path d="M16 15C22 4 30 5 29 12C28.2 17 22 19 16 16Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-          <path d="M16 16C11 17 6 22 8.5 27C11 29.5 15 23 16 17Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-          <path d="M16 16C21 17 26 22 23.5 27C21 29.5 17 23 16 17Z" fill="rgba(255,255,255,0.16)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-          <path d="M16 10V25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-        </svg>
-        <span class="text-[15px] font-semibold tracking-tight">Glasswing</span>
-      </a>
+  <div class="min-h-dvh lg:grid lg:grid-cols-[46%_54%]">
 
-      <div class="relative z-10 max-w-md">
-        <p class="font-mono text-[10px] uppercase tracking-[0.18em] text-white/55 mb-4">Stellar Hacks: Full Orbit</p>
-        <h1 class="font-serif text-5xl xl:text-6xl leading-[1.02] tracking-[-0.02em] mb-5">
-          A budget for the agent.<br />The keys stay with you.
-        </h1>
-        <p class="text-sm text-white/75 leading-relaxed">
-          Glasswing opens a Stellar payment channel with one allowlisted inference provider. The agent pays per
-          token over MPP by signing commitments off chain. The contract caps the total and settles when the
-          stream closes.
-        </p>
-      </div>
+    <!-- Artwork panel: the hands clip sits as a print in the middle of the panel. -->
+    <aside class="auth-art relative hidden min-h-dvh overflow-hidden p-4 lg:flex lg:p-6" aria-hidden="true">
+      <div class="relative w-full overflow-hidden rounded-2xl border border-white/15">
+        <canvas id="art-halftone" class="absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
+        <img id="art-media" class="absolute left-1/2 top-1/2 aspect-square w-[124%] -translate-x-1/2 -translate-y-1/2 object-cover" src="assets/hands_clean.gif" alt="" hidden>
+        <div class="absolute inset-0 auth-grid"></div>
 
-      <div class="relative z-10 flex items-center gap-6 font-mono text-[10px] uppercase tracking-[0.14em] text-white/50">
-        <span>Testnet only</span>
-        <span>&middot;</span>
-        <span>USDC</span>
-        <span>&middot;</span>
-        <span>MPP session</span>
-      </div>
-    </section>
-
-    <!-- Sign-in panel -->
-    <section class="flex flex-col min-h-screen bg-alabaster">
-      <header class="flex items-center justify-between px-6 sm:px-10 py-5">
-        <a href="/index.html" class="lg:hidden inline-flex items-center gap-2.5 text-ink">
-          <svg width="22" height="22" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <path d="M16 15C10 4 2 5 3 12C3.8 17 10 19 16 16Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-            <path d="M16 15C22 4 30 5 29 12C28.2 17 22 19 16 16Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-            <path d="M16 16C11 17 6 22 8.5 27C11 29.5 15 23 16 17Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-            <path d="M16 16C21 17 26 22 23.5 27C21 29.5 17 23 16 17Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-            <path d="M16 10V25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-          </svg>
-          <span class="text-[15px] font-semibold tracking-tight">Glasswing</span>
-        </a>
-        <span class="ml-auto rounded-full border border-ink/10 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-muted">Testnet</span>
-      </header>
-
-      <div class="flex-1 flex items-center justify-center px-6 sm:px-10 pb-10">
-        <div class="w-full max-w-[420px]">
-          <h2 class="font-serif text-4xl text-ink mb-2">Sign in to Glasswing</h2>
-          <p class="text-sm text-ink-muted leading-relaxed mb-7">
-            Connect a Stellar wallet to open and close channels. Glasswing can only pay the allowlisted provider,
-            inside the session budget. Your key never leaves the wallet.
+        <div class="absolute inset-x-6 bottom-6 z-10">
+          <p class="font-serif text-[30px] leading-[1.08] tracking-[-0.01em] text-white">
+            The rules live<br />in the contract.
           </p>
-
-          <a href="/app/" class="flex items-center justify-between gap-3 w-full rounded-xl bg-royal hover:bg-royal-deep text-white px-4 py-3.5 mb-6 shadow-row transition-colors">
-            <span class="text-left">
-              <span class="block text-sm font-semibold">Open the demo vault</span>
-              <span class="block text-[11px] text-white/75">No wallet, no sign-up. Stream a test payment now.</span>
-            </span>
-            <span class="font-mono text-xs">&rarr;</span>
-          </a>
-
-          <div class="flex items-center gap-3 mb-5">
-            <span class="h-px flex-1 bg-ink/10"></span>
-            <span class="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-muted">or use a wallet</span>
-            <span class="h-px flex-1 bg-ink/10"></span>
-          </div>
-
-          <div class="space-y-2.5">
-            <button type="button" class="wallet-row" data-wallet="varial" data-install="https://www.freighter.app/">
-              <span class="wallet-mark">V</span>
-              <span>Varial <span class="font-normal text-ink-muted">(formerly Freighter)</span></span>
-              <span class="tag" data-tag>Detected</span>
-            </button>
-            <button type="button" class="wallet-row" data-wallet="xbull" data-install="https://xbull.app/">
-              <span class="wallet-mark">x</span>
-              <span>xBull</span>
-              <span class="tag" data-tag>Install</span>
-            </button>
-            <button type="button" class="wallet-row" data-wallet="albedo" data-install="https://albedo.link/">
-              <span class="wallet-mark">A</span>
-              <span>Albedo</span>
-              <span class="tag" data-tag>Web</span>
-            </button>
-            <button type="button" class="wallet-row" data-wallet="lobstr" data-install="https://lobstr.co/">
-              <span class="wallet-mark">L</span>
-              <span>LOBSTR</span>
-              <span class="tag" data-tag>Install</span>
-            </button>
-          </div>
-
-          <div id="wallet-note" class="mt-4 rounded-lg border border-ink/10 bg-white px-3.5 py-3 text-[11px] leading-relaxed text-ink-muted" hidden></div>
-
-          <p class="mt-6 text-[11px] leading-relaxed text-ink-muted">
-            Testnet only. No real funds. The contract address, the allowlisted provider and the session budget
-            are public on Stellar Expert.
+          <p class="mt-3 text-[11px] leading-relaxed text-white/70">
+            Fixed on Stellar. Not in the prompt, and not in our server.
           </p>
         </div>
       </div>
 
-      <footer class="px-6 sm:px-10 py-6 border-t border-ink/[0.06] flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.12em] text-ink-muted">
-        <span>&copy; Glasswing 2026</span>
-        <a href="/index.html" class="hover:text-royal transition-colors">Back to site</a>
-      </footer>
+      <svg class="pointer-events-none absolute inset-y-0 right-0 z-10 h-full w-5" viewBox="0 0 20 800" preserveAspectRatio="none">
+        <path d="M10 0 C 2 130, 18 260, 8 400 C 0 540, 16 660, 10 800" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.5" stroke-dasharray="5 9" stroke-linecap="round"/>
+      </svg>
+    </aside>
+
+    <!-- Sign in column -->
+    <section class="flex min-h-dvh flex-col px-5 py-7 sm:px-10 lg:px-14 lg:py-10">
+      <div class="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center">
+
+        <header class="flex items-center justify-between gap-4">
+          <a href="index.html" class="flex items-center gap-2.5 text-ink">
+            <svg class="h-6 w-6 text-royal" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M16 15C10 4 2 5 3 12C3.8 17 10 19 16 16Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M16 15C22 4 30 5 29 12C28.2 17 22 19 16 16Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M16 16C11 17 6 22 8.5 27C11 29.5 15 23 16 17Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M16 16C21 17 26 22 23.5 27C21 29.5 17 23 16 17Z" fill="rgba(11,56,232,0.10)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M16 10V25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <span class="text-[15px] font-semibold tracking-tight">Glasswing</span>
+          </a>
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-muted">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            Testnet
+          </span>
+        </header>
+
+        <div id="auth-entry" class="mt-10 sm:mt-12">
+          <p class="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-royal">Admin sign in</p>
+          <h1 class="mt-2 text-[40px] font-semibold leading-[1.05] tracking-[-0.03em] text-ink sm:text-[46px]">
+            Human authority<span class="text-royal">.</span>
+          </h1>
+          <p class="mt-2 text-[13px] leading-relaxed text-ink-muted">
+            New here? <a href="dashboard.html#/terminal" class="font-medium text-royal hover:text-royal-deep">Start with a test stream</a>.
+          </p>
+
+          <button type="button" id="wallet-open" class="connect-button mt-8" aria-haspopup="dialog" aria-controls="wallet-modal">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="3" y="7" width="17" height="11" rx="2.5"></rect>
+              <path d="M6 7V6a2 2 0 0 1 2-2h9" stroke-linecap="round"></path>
+              <circle cx="16.5" cy="12.5" r="1.1" fill="currentColor" stroke="none"></circle>
+            </svg>
+            <span class="flex-1 text-left">Connect wallet</span>
+          </button>
+
+          <div class="my-5 flex items-center gap-3">
+            <span class="h-px flex-1 bg-ink/10"></span>
+            <span class="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-muted">or</span>
+            <span class="h-px flex-1 bg-ink/10"></span>
+          </div>
+
+          <a href="dashboard.html#/terminal" class="demo-card">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-royal/15 bg-royal/5 text-royal">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.7c0-.6.7-1 1.2-.7l7 5.3c.4.3.4.9 0 1.2l-7 5.3c-.5.4-1.2 0-1.2-.6V2.7z"/></svg>
+            </span>
+            <span class="flex-1">
+              <span class="block text-[13px] font-semibold text-ink">Live Demo Mode</span>
+              <span class="mt-0.5 block text-[11px] leading-relaxed text-ink-muted">No wallet, no sign-up. Stream a test payment now.</span>
+            </span>
+            <span class="text-royal" aria-hidden="true">&rarr;</span>
+          </a>
+
+          <div class="mt-7 flex items-start gap-2 border-t border-ink/10 pt-5">
+            <svg class="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <rect x="4" y="10" width="16" height="10" rx="2"></rect>
+              <path d="M8 10V7a4 4 0 1 1 8 0v3" stroke-linecap="round"></path>
+            </svg>
+            <p class="text-[11px] leading-relaxed text-ink-muted">
+              Glasswing can only pay the payee fixed at open, inside the session budget. Your key never leaves your wallet.
+            </p>
+          </div>
+        </div>
+
+        <p class="mt-10 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-muted/80">
+          Testnet &middot; USDC &middot; no real funds
+        </p>
+      </div>
     </section>
-  </main>
+  </div>
+
+  <!-- Wallet picker -->
+  <div id="wallet-modal" class="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" hidden>
+    <div id="wallet-backdrop" class="absolute inset-0 bg-ink/40" style="-webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);"></div>
+    <div id="wallet-dialog" role="dialog" aria-modal="true" aria-labelledby="wallet-dialog-title" tabindex="-1" class="relative w-full max-w-[356px] rounded-t-2xl border border-ink/10 bg-white p-5 pb-6 shadow-card focus:outline-none sm:rounded-2xl sm:p-6">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <p class="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-royal">Admin sign in</p>
+          <h2 id="wallet-dialog-title" class="mt-1.5 text-[18px] font-semibold tracking-[-0.02em] text-ink">Connect a wallet</h2>
+        </div>
+        <button type="button" id="wallet-close" aria-label="Close" class="-mr-1 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-ink/5 hover:text-ink">
+          <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"></path></svg>
+        </button>
+      </div>
+      <p class="mt-2 text-[12px] leading-relaxed text-ink-muted">Pick the Stellar wallet you sign with.</p>
+
+      <div id="wallet-list" class="mt-3 flex flex-col gap-2.5">
+        <button type="button" class="wallet-row" data-wallet="varial">
+          <span class="wallet-mark" aria-hidden="true">V</span>
+          <span class="flex-1 text-[13px] font-medium text-ink">Varial <span class="font-normal text-ink-muted">(formerly Freighter)</span></span>
+          <span class="wallet-tag font-mono text-[9px] uppercase tracking-[0.08em]" data-tag>Checking</span>
+        </button>
+        <button type="button" class="wallet-row" data-wallet="xbull">
+          <span class="wallet-mark" aria-hidden="true">x</span>
+          <span class="flex-1 text-[13px] font-medium text-ink">xBull</span>
+          <span class="wallet-tag font-mono text-[9px] uppercase tracking-[0.08em]" data-tag>Checking</span>
+        </button>
+        <button type="button" class="wallet-row" data-wallet="albedo">
+          <span class="wallet-mark" aria-hidden="true">A</span>
+          <span class="flex-1 text-[13px] font-medium text-ink">Albedo</span>
+          <span class="wallet-tag font-mono text-[9px] uppercase tracking-[0.08em]" data-tag>Checking</span>
+        </button>
+        <button type="button" class="wallet-row" data-wallet="lobstr">
+          <span class="wallet-mark" aria-hidden="true">L</span>
+          <span class="flex-1 text-[13px] font-medium text-ink">LOBSTR</span>
+          <span class="wallet-tag font-mono text-[9px] uppercase tracking-[0.08em]" data-tag>Checking</span>
+        </button>
+      </div>
+
+      <p id="wallet-note" class="mt-3 rounded-lg border border-ink/10 bg-alabaster px-3 py-2 text-[11px] leading-relaxed text-ink-muted" hidden></p>
+      <p id="wallet-hint" class="mt-2.5 text-[11px] leading-relaxed text-ink-muted" hidden>No Stellar wallet found. Install one, then reload this page.</p>
+
+      <p class="mt-4 border-t border-ink/10 pt-3 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-muted">Testnet only. No funds move in this build.</p>
+    </div>
+  </div>
 
   <script>
-    (function () {
-      /* Wallet connection is wired to Stellar Wallets Kit in the dashboard build. */
-      const note = document.getElementById('wallet-note');
-      function show(text) {
-        note.textContent = text;
-        note.hidden = false;
-      }
-      document.querySelectorAll('[data-wallet]').forEach(function (button) {
-        button.addEventListener('click', function () {
-          const name = button.querySelector('span:nth-child(2)').textContent.trim();
-          show(name + ' sign-in is not wired yet. Use the demo vault for now.');
-        });
+    const WALLETS = [
+      { id: 'varial', name: 'Varial', installUrl: 'https://www.freighter.app/', check: () => Boolean(window.freighterApi || window.freighter), web: false },
+      { id: 'xbull', name: 'xBull', installUrl: 'https://xbull.app/', check: () => Boolean(window.xBullSDK || window.xbull), web: false },
+      { id: 'albedo', name: 'Albedo', installUrl: 'https://albedo.link/', check: () => false, web: true },
+      { id: 'lobstr', name: 'LOBSTR', installUrl: 'https://lobstr.co/', check: () => Boolean(window.lobstr), web: false }
+    ];
+
+    const note = document.getElementById('wallet-note');
+    const hint = document.getElementById('wallet-hint');
+
+    function walletEntry(id) {
+      return WALLETS.find((entry) => entry.id === id) || null;
+    }
+
+    function setTag(id, text, detected) {
+      const row = document.querySelector('[data-wallet="' + id + '"]');
+      if (!row) return;
+      const tag = row.querySelector('[data-tag]');
+      tag.textContent = text;
+      tag.dataset.detected = detected ? 'true' : 'false';
+    }
+
+    function refreshWalletTags() {
+      let found = 0;
+      WALLETS.forEach((wallet) => {
+        if (wallet.web) {
+          setTag(wallet.id, 'Web', true);
+          return;
+        }
+        const detected = wallet.check();
+        if (detected) found += 1;
+        setTag(wallet.id, detected ? 'Detected' : 'Install', detected);
       });
-    })();
+      hint.hidden = found > 0;
+    }
+
+    function showNote(text) {
+      note.textContent = text;
+      note.hidden = false;
+    }
+
+    function pickWallet(id) {
+      const wallet = walletEntry(id);
+      if (!wallet) return;
+      const detected = wallet.web || wallet.check();
+      if (!detected) {
+        window.open(wallet.installUrl, '_blank', 'noopener');
+        return;
+      }
+      showNote(wallet.name + ' sign-in is not wired yet. Use Live Demo Mode for now.');
+    }
+
+    const walletModal = document.getElementById('wallet-modal');
+    const walletDialog = document.getElementById('wallet-dialog');
+    let returnFocus = null;
+
+    function openWalletPicker() {
+      returnFocus = document.activeElement;
+      refreshWalletTags();
+      note.hidden = true;
+      walletModal.hidden = false;
+      document.body.style.overflow = 'hidden';
+      walletDialog.focus();
+    }
+
+    function closeWalletPicker() {
+      walletModal.hidden = true;
+      document.body.style.overflow = '';
+      if (returnFocus && typeof returnFocus.focus === 'function') returnFocus.focus();
+    }
+
+    document.querySelectorAll('[data-wallet]').forEach((row) => {
+      row.addEventListener('click', () => pickWallet(row.dataset.wallet));
+    });
+    document.getElementById('wallet-open').addEventListener('click', openWalletPicker);
+    document.getElementById('wallet-close').addEventListener('click', closeWalletPicker);
+    document.getElementById('wallet-backdrop').addEventListener('click', closeWalletPicker);
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !walletModal.hidden) {
+        event.preventDefault();
+        closeWalletPicker();
+      }
+    });
+
+    function paintHalftone() {
+      const canvas = document.getElementById('art-halftone');
+      if (!canvas) return;
+      const box = canvas.getBoundingClientRect();
+      const density = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(box.width * density);
+      canvas.height = Math.round(box.height * density);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(density, density);
+      ctx.clearRect(0, 0, box.width, box.height);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+      const step = 10;
+      for (let y = 0; y <= box.height; y += step) {
+        for (let x = 0; x <= box.width; x += step) {
+          const dx = (x - box.width * 0.5) / (box.width * 0.62);
+          const dy = (y - box.height * 0.5) / (box.height * 0.66);
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const falloff = Math.pow(Math.max(0, 1 - distance), 1.5);
+          const ripple = 0.55 + 0.45 * Math.sin(x * 0.017 + y * 0.013);
+          const radius = falloff * (0.6 + ripple * 2.4);
+          if (radius < 0.4) continue;
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    paintHalftone();
+    let halftoneFrame = 0;
+    window.addEventListener('resize', () => {
+      window.cancelAnimationFrame(halftoneFrame);
+      halftoneFrame = window.requestAnimationFrame(paintHalftone);
+    });
+
+    const artMedia = document.getElementById('art-media');
+    artMedia.addEventListener('load', () => { artMedia.hidden = false; });
+    artMedia.addEventListener('error', () => artMedia.remove());
+    if (artMedia.complete && artMedia.naturalWidth > 0) artMedia.hidden = false;
+
+    refreshWalletTags();
   </script>
 </body>
 </html>
