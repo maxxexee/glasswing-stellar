@@ -147,6 +147,20 @@
 
     .connect-button:hover { background: #0624A8; }
 
+    .wallet-continue {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      background: #0B38E8;
+      padding: 9px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .wallet-continue:hover { background: #0624A8; }
+
     #art-video {
       opacity: 0;
       transition: opacity 0.8s ease;
@@ -220,6 +234,17 @@
             </svg>
             <span class="flex-1 text-left">Connect wallet</span>
           </button>
+
+          <div id="wallet-connected" class="mt-8 rounded-xl border border-ink/10 bg-white p-4 shadow-card" hidden>
+            <p class="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-muted">
+              Signed in with <span id="wallet-connected-name">wallet</span>
+            </p>
+            <code id="wallet-connected-address" class="mt-2 block break-all font-mono text-[11px] leading-relaxed text-ink"></code>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <a href="dashboard.html#/terminal" class="wallet-continue">Open dashboard</a>
+              <button type="button" id="wallet-disconnect" class="rounded-lg border border-ink/10 px-3 py-2 text-[12px] font-medium text-ink-muted transition-colors hover:bg-ink/5">Disconnect</button>
+            </div>
+          </div>
 
           <div class="my-5 flex items-center gap-3">
             <span class="h-px flex-1 bg-ink/10"></span>
@@ -302,15 +327,26 @@
   </div>
 
   <script>
+    const VARIAL_MODULE = 'https://esm.sh/@stellar/varial-sdk@7.0.0';
+    const ALBEDO_MODULE = 'https://esm.sh/@albedo-link/intent@0.13.0';
+    const LOBSTR_MODULE = 'https://esm.sh/@lobstrco/signer-extension-api@3.0.0';
+    const CONNECT_TIMEOUT_MS = 60000;
+    const CONNECTED_KEY = 'glasswing.wallet';
+
     const WALLETS = [
-      { id: 'varial', name: 'Varial', installUrl: 'https://www.freighter.app/', check: () => Boolean(window.freighterApi || window.freighter), web: false },
-      { id: 'xbull', name: 'xBull', installUrl: 'https://xbull.app/', check: () => Boolean(window.xBullSDK || window.xbull), web: false },
-      { id: 'albedo', name: 'Albedo', installUrl: 'https://albedo.link/', check: () => false, web: true },
-      { id: 'lobstr', name: 'LOBSTR', installUrl: 'https://lobstr.co/', check: () => Boolean(window.lobstr), web: false }
+      { id: 'varial', name: 'Varial', check: () => Boolean(window.freighterApi || window.varialApi || window.freighter), web: false, connect: connectVarial },
+      { id: 'xbull', name: 'xBull', check: () => Boolean(window.xBullSDK || window.xbull), web: false, connect: connectXBull },
+      { id: 'albedo', name: 'Albedo', check: () => true, web: true, connect: connectAlbedo },
+      { id: 'lobstr', name: 'LOBSTR', check: () => Boolean(window.lobstr || window.lobstrSignerExtension), web: false, connect: connectLobstr }
     ];
 
     const note = document.getElementById('wallet-note');
     const hint = document.getElementById('wallet-hint');
+    const walletOpen = document.getElementById('wallet-open');
+    const walletConnected = document.getElementById('wallet-connected');
+    const walletConnectedName = document.getElementById('wallet-connected-name');
+    const walletConnectedAddress = document.getElementById('wallet-connected-address');
+    const walletDisconnect = document.getElementById('wallet-disconnect');
 
     function walletEntry(id) {
       return WALLETS.find((entry) => entry.id === id) || null;
@@ -343,15 +379,166 @@
       note.hidden = false;
     }
 
-    function pickWallet(id) {
-      const wallet = walletEntry(id);
-      if (!wallet) return;
-      const detected = wallet.web || wallet.check();
-      if (!detected) {
-        window.open(wallet.installUrl, '_blank', 'noopener');
+    function withTimeout(promise, label) {
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          setTimeout(() => {
+            reject(new Error(label + ' did not answer. Open or install the wallet, then try again.'));
+          }, CONNECT_TIMEOUT_MS);
+        })
+      ]);
+    }
+
+    function firstAddress(value) {
+      if (typeof value === 'string' && value) return value;
+      if (value && typeof value === 'object') {
+        if (value.error) throw new Error(value.error.message || 'The wallet denied access.');
+        for (const key of ['address', 'pubkey', 'publicKey']) {
+          if (typeof value[key] === 'string' && value[key]) return value[key];
+        }
+      }
+      throw new Error('The wallet did not return a public key.');
+    }
+
+    async function loadWalletModule(url) {
+      try {
+        return await import(url);
+      } catch (error) {
+        throw new Error('Could not load the wallet module. Check your connection and try again.');
+      }
+    }
+
+    async function connectVarial() {
+      const injected = window.freighterApi || window.varialApi || window.freighter;
+      if (injected && typeof injected.requestAccess === 'function') {
+        return firstAddress(await withTimeout(injected.requestAccess(), 'Varial'));
+      }
+      if (injected && typeof injected.getAddress === 'function') {
+        return firstAddress(await withTimeout(injected.getAddress(), 'Varial'));
+      }
+      if (injected && typeof injected.getPublicKey === 'function') {
+        return firstAddress(await withTimeout(injected.getPublicKey(), 'Varial'));
+      }
+      const sdk = await loadWalletModule(VARIAL_MODULE);
+      const api = sdk.default && sdk.default.requestAccess ? sdk.default : sdk;
+      if (typeof api.isConnected === 'function') {
+        const status = await withTimeout(api.isConnected(), 'Varial');
+        if (status && status.isConnected === false) {
+          throw new Error('Varial is not installed. Install it, then reload this page.');
+        }
+      }
+      if (typeof api.requestAccess !== 'function') {
+        throw new Error('Varial is not available in this browser.');
+      }
+      return firstAddress(await withTimeout(api.requestAccess(), 'Varial'));
+    }
+
+    async function connectXBull() {
+      const sdk = window.xBullSDK || window.xbull;
+      if (!sdk) {
+        throw new Error('xBull is not installed. Install it, then reload this page.');
+      }
+      if (typeof sdk.connect === 'function') {
+        const permissions = await withTimeout(
+          sdk.connect({ canRequestPublicKey: true, canRequestSign: false }),
+          'xBull'
+        );
+        if (permissions === false) throw new Error('xBull denied access.');
+        if (typeof permissions === 'string' && permissions) return permissions;
+      }
+      if (typeof sdk.getPublicKey === 'function') {
+        return firstAddress(await withTimeout(sdk.getPublicKey(), 'xBull'));
+      }
+      if (typeof sdk.getAddress === 'function') {
+        return firstAddress(await withTimeout(sdk.getAddress(), 'xBull'));
+      }
+      throw new Error('xBull did not return a public key.');
+    }
+
+    async function connectAlbedo() {
+      const mod = await loadWalletModule(ALBEDO_MODULE);
+      const albedo = mod.default || mod;
+      if (typeof albedo.publicKey !== 'function') {
+        throw new Error('Albedo is not available in this browser.');
+      }
+      return firstAddress(await withTimeout(albedo.publicKey({}), 'Albedo'));
+    }
+
+    async function connectLobstr() {
+      const mod = await loadWalletModule(LOBSTR_MODULE);
+      const api = mod.default && mod.default.getPublicKey ? mod.default : mod;
+      if (typeof api.isConnected === 'function') {
+        const connected = await withTimeout(api.isConnected(), 'LOBSTR');
+        if (!connected) {
+          throw new Error('LOBSTR Signer Extension is not installed. Install it, then reload this page.');
+        }
+      }
+      if (typeof api.getPublicKey !== 'function') {
+        throw new Error('LOBSTR is not available in this browser.');
+      }
+      const address = await withTimeout(api.getPublicKey(), 'LOBSTR');
+      if (!address) throw new Error('LOBSTR denied access or returned no address.');
+      return firstAddress(address);
+    }
+
+    function readStoredWallet() {
+      try {
+        return JSON.parse(localStorage.getItem(CONNECTED_KEY) || 'null');
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function storeWallet(entry) {
+      try {
+        localStorage.setItem(CONNECTED_KEY, JSON.stringify(entry));
+      } catch (error) {
         return;
       }
-      showNote(wallet.name + ' sign-in is not wired yet. Use Live Demo Mode for now.');
+    }
+
+    function clearStoredWallet() {
+      try {
+        localStorage.removeItem(CONNECTED_KEY);
+      } catch (error) {
+        return;
+      }
+    }
+
+    function showConnected(entry) {
+      walletConnectedName.textContent = entry.name;
+      walletConnectedAddress.textContent = entry.address;
+      walletConnected.hidden = false;
+      walletOpen.hidden = true;
+    }
+
+    function showDisconnected() {
+      walletConnected.hidden = true;
+      walletOpen.hidden = false;
+      walletOpen.focus();
+    }
+
+    let connecting = false;
+
+    async function pickWallet(id) {
+      const wallet = walletEntry(id);
+      if (!wallet || connecting) return;
+      connecting = true;
+      showNote(wallet.name + ' is waiting for approval. Check your wallet prompt.');
+      try {
+        const address = await wallet.connect();
+        const entry = { id: wallet.id, name: wallet.name, address: address };
+        storeWallet(entry);
+        walletModal.hidden = true;
+        document.body.style.overflow = '';
+        note.hidden = true;
+        showConnected(entry);
+      } catch (error) {
+        showNote(error && error.message ? error.message : 'Could not connect ' + wallet.name + '.');
+      } finally {
+        connecting = false;
+      }
     }
 
     const walletModal = document.getElementById('wallet-modal');
@@ -425,6 +612,16 @@
     artMedia.addEventListener('load', () => { artMedia.hidden = false; });
     artMedia.addEventListener('error', () => artMedia.remove());
     if (artMedia.complete && artMedia.naturalWidth > 0) artMedia.hidden = false;
+
+    walletDisconnect.addEventListener('click', () => {
+      clearStoredWallet();
+      showDisconnected();
+    });
+
+    const savedWallet = readStoredWallet();
+    if (savedWallet && savedWallet.address && savedWallet.name) {
+      showConnected(savedWallet);
+    }
 
     refreshWalletTags();
   </script>

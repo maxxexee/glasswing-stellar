@@ -8,13 +8,14 @@ import type { BillingMode, StreamRow } from "./types.js";
 const ROW_LIMIT = 240;
 
 export class ActivityLog {
-  private readonly rows: StreamRow[] = [];
+  private readonly rows: StreamRow[];
   private readonly decimals: number;
   private readonly now: () => Date;
 
-  constructor(decimals: number, now: () => Date) {
+  constructor(decimals: number, now: () => Date, initial: readonly StreamRow[] = []) {
     this.decimals = decimals;
     this.now = now;
+    this.rows = initial.slice(-ROW_LIMIT).map((row) => ({ ...row }));
   }
 
   /** Appends one delivered token or second with its channel-wide cumulative total. */
@@ -49,6 +50,11 @@ export class ActivityLog {
   /** Newest first, capped at limit. */
   recent(limit: number): StreamRow[] {
     return this.rows.slice(-limit).reverse();
+  }
+
+  /** Copy of the rows in add order for persistence. */
+  snapshot(): StreamRow[] {
+    return this.rows.map((row) => ({ ...row }));
   }
 
   private push(row: StreamRow): void {

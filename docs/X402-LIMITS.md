@@ -220,6 +220,11 @@ Server checks before opening a session or delivering an item:
   transaction hash when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set, and
   `mode: "simulated"` otherwise. Token mode reports `tokensDelivered`; second mode reports
   `secondsDelivered`.
+- On a normal close the response also sends `PAYMENT-RESPONSE` as an HTTP trailer with
+  `success: true`, `transaction` (tx hash or empty), `network`, `payer`, and `settlementMode`.
+  The `Trailer: PAYMENT-RESPONSE` header is announced before the body. An aborted stream or a
+  failed settlement cannot send the trailer. Node `fetch` does not expose HTTP trailers; raw
+  HTTP clients and the SSE receipt carry the same settlement.
 - The wallet ledger gets one confirmed entry per settled session, not one per token or
   second.
 
@@ -237,6 +242,7 @@ Mirrors the official CDP `SpendControls` fields where shared:
 | `allowedPayees` | The demo provider address. |
 | `approachingLimitThresholds` | `[0.8, 0.95]`; callback fires once per crossing. |
 | `store` | In-memory by default; optional JSON file at `X402_SPEND_STORE_PATH`. |
+| demo state | Settled views, receipts, rows, and channel total persist with `DEMO_STATE_PATH`. Live streams are not persisted. |
 
 ## Errors
 
@@ -255,8 +261,8 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 - Scheme is Glasswing custom (`glasswing-channel`), modeled on `batch-settlement`. It is not
   the official EVM batch contract and not `@x402/stellar` `exact`.
 - Paywall success sets `PAYMENT-RESPONSE` with the receipt's `settlementMode` and
-  transaction hash. The x402 paid stream reports its close in the final SSE receipt and does
-  not send a success `PAYMENT-RESPONSE` header.
+  transaction hash. The x402 paid stream sends the same close settlement as a
+  `PAYMENT-RESPONSE` HTTP trailer when the stream closes normally.
 - Rolling budget is off chain in the gateway. The contract enforces session `max_amount`,
   one payee, and one token.
 - `JsonSpendStore` is single-writer. Multi-process deployments need a shared transactional
@@ -264,6 +270,7 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 - Limits are read-only from the API. An operator changes configuration and restarts; an agent
   cannot raise its own limit.
 - Demo defaults: 0.0001 USDC per token, 0.004 USDC per second, 0.002 USDC per item, 0.02
-  USDC session budget. Second mode releases 25 scripted words per 1 second timer tick; a live
-  model would use real generation timing.
+  USDC session budget. Second mode releases 25 words per 1 second timer tick. With the model
+  adapter, text arrives in one completion before the stream starts; timing is still the
+  gateway timer, not model generation timing.
 - Fixed price items are pre-made demo content, not live generated media.

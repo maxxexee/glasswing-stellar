@@ -1,3 +1,5 @@
+import http from "node:http";
+
 import { Keypair } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -5,6 +7,7 @@ import type { ReceiptEvent, StreamEvent, TokenEvent } from "../types.js";
 import {
   closeHarnesses,
   decodeResponse,
+  fakeItemSettler,
   paidStream,
   paymentHeader,
   quote,
@@ -17,6 +20,23 @@ import {
 } from "./types.js";
 
 afterEach(closeHarnesses);
+
+type RawResponse = { status: number; body: string; trailers: Record<string, string | undefined> };
+
+function rawGet(url: string, headers: Record<string, string>): Promise<RawResponse> {
+  return new Promise((resolve, reject) => {
+    const request = http.get(url, { headers }, (response) => {
+      let body = "";
+      response.on("data", (chunk: Buffer) => {
+        body += chunk.toString("utf8");
+      });
+      response.on("end", () => {
+        resolve({ status: response.statusCode ?? 0, body, trailers: response.trailers });
+      });
+    });
+    request.on("error", reject);
+  });
+}
 
 function parseEvents(body: string): StreamEvent[] {
   return body
@@ -206,5 +226,21 @@ describe("x402 quote and paid stream", () => {
     expect(wallet.spend.spentInWindowUsdc).toBe("0.02");
     expect(wallet.ledger).toHaveLength(1);
     expect(wallet.ledger[0]?.amountUsdc).toBe("0.02");
+  });
+
+  it("sends the close settlement in a PAYMENT-RESPONSE trailer on the paid stream", async () => {
+    const fake = fakeItemSettler();
+    const harness = await startHarness({ DEMO_SECOND_INTERVAL_MS: "0" }, fake.settler);
+    const required = await quote(harness);
+    const response = await rawGet(`${harness.base}/api/x402/stream?presetId=explain`, {
+      [PAYMENT_SIGNATURE_HEADER]: paymentHeader(harness, required),
+    });
+    expect(response.status).toBe(200);
+    expect(response.body).toContain('"type":"receipt"');
+    const result = decodeResponse(response.trailers["payment-response"] ?? "");
+    expect(result.success).toBe(true);
+    expect(result.payer).toBe(harness.wallet);
+    expect(result.settlementMode).toBe("onchain");
+    expect(result.transaction).toBe("cd".repeat(32));
   });
 });

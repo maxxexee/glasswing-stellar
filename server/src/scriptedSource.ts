@@ -2,7 +2,7 @@
 
 import type { DemoPreset } from "./types.js";
 
-type PresetText = { id: string; label: string; hint: string; text: string };
+type PresetText = { id: string; label: string; hint: string; prompt: string; text: string };
 
 const EXPLAIN = [
   "MPP is a payment protocol for HTTP. A client asks for a paid resource and gets a 402",
@@ -46,29 +46,33 @@ const PRESETS: readonly PresetText[] = [
     id: "explain",
     label: "Explain MPP in one answer",
     hint: "Short answer. Ends on its own, then settles.",
+    prompt: "Explain MPP, the Machine Payments Protocol, in one short answer for a developer. Mention channel mode.",
     text: EXPLAIN,
   },
   {
     id: "pricing",
     label: "Why pay per token?",
     hint: "Short answer. Compare per-call pricing with a stream.",
+    prompt: "Explain why pay-per-token pricing beats per-request pricing for AI inference. Keep it short.",
     text: PRICING,
   },
   {
     id: "launch",
     label: "Ship it: a five step plan",
     hint: "Short answer. Written for an agent.",
+    prompt: "Give a five step plan to ship a streaming payment product for AI inference on Stellar.",
     text: LAUNCH,
   },
   {
     id: "long",
     label: "Long answer: hit the cap",
     hint: "More tokens than the budget allows. The stream must stop at the cap.",
+    prompt: "Explain how streaming inference payments work on a payment channel. Write two long paragraphs.",
     text: `${LONG_PARAGRAPH} `.repeat(4),
   },
 ];
 
-function tokenize(text: string): string[] {
+export function tokenize(text: string): string[] {
   const words = text.trim().split(/\s+/);
   return words.map((word, index) => (index === words.length - 1 ? word : `${word} `));
 }
@@ -103,12 +107,21 @@ export function tokensForPreset(id: string): string[] | null {
 }
 
 /** Groups tokens into one text chunk per billed second. */
-export function chunksForPreset(id: string, wordsPerSecond: number): string[] | null {
-  const tokens = tokensForPreset(id);
-  if (!tokens) return null;
+export function chunkTokens(tokens: readonly string[], wordsPerSecond: number): string[] {
   const chunks: string[] = [];
   for (let index = 0; index < tokens.length; index += wordsPerSecond) {
     chunks.push(tokens.slice(index, index + wordsPerSecond).join(""));
   }
   return chunks;
+}
+
+/** Groups scripted tokens into one text chunk per billed second. */
+export function chunksForPreset(id: string, wordsPerSecond: number): string[] | null {
+  const tokens = tokensForPreset(id);
+  return tokens ? chunkTokens(tokens, wordsPerSecond) : null;
+}
+
+/** Prompt sent to a real model adapter for a preset id, or null for an unknown id. */
+export function promptForPreset(id: string): string | null {
+  return findPreset(id)?.prompt ?? null;
 }

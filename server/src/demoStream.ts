@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 
+import { PAYMENT_RESPONSE_HEADER } from "./x402/types.js";
 import type { ChallengeEvent, MeteredChunkEvent, ReceiptEvent } from "./types.js";
 
 export type MeteredStream = {
@@ -10,6 +11,11 @@ export type MeteredStream = {
   settle(): Promise<ReceiptEvent | null>;
 };
 
+export type MeteredStreamOptions = {
+  /** Builds the PAYMENT-RESPONSE trailer value from the final receipt. */
+  closeHeader?: (receipt: ReceiptEvent) => string;
+};
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -18,13 +24,15 @@ function writeEvent(res: Response, data: unknown): void {
   res.write(`data: ${JSON.stringify(data)}\n\n`);
 }
 
-function openStream(res: Response): void {
-  res.writeHead(200, {
+function openStream(res: Response, trailer: string | null): void {
+  const headers: Record<string, string> = {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
     "X-Accel-Buffering": "no",
-  });
+  };
+  if (trailer) headers.Trailer = trailer;
+  res.writeHead(200, headers);
   res.flushHeaders();
 }
 
@@ -38,8 +46,9 @@ export async function runMeteredStream(
   res: Response,
   stream: MeteredStream,
   challenge: ChallengeEvent,
+  options: MeteredStreamOptions = {},
 ): Promise<void> {
-  openStream(res);
+  openStream(res, options.closeHeader ? PAYMENT_RESPONSE_HEADER : null);
   writeEvent(res, challenge);
   let closed = false;
   let finished = false;
@@ -70,7 +79,12 @@ export async function runMeteredStream(
     if (closed) return;
     finished = true;
     const receipt = await stream.settle();
-    if (receipt) writeEvent(res, receipt);
+    if (receipt) {
+      writeEvent(res, receipt);
+      if (options.closeHeader) {
+        res.addTrailers({ [PAYMENT_RESPONSE_HEADER]: options.closeHeader(receipt) });
+      }
+    }
     res.end();
   } catch (error) {
     process.stderr.write(`stream ${stream.sessionId} failed: ${String(error)}\n`);

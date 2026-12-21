@@ -149,10 +149,10 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 | Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | Base x402 paywall for fixed price items, x402 402 quote and signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 70 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
+| Working product | 30 | Base x402 paywall for fixed price items, x402 402 quote and signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 76 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
 | Innovation | 25 | Per-token and per-second MPP commitments plus official-style x402 limits and on-chain session budget. No tranche. |
 | Market fit | 25 | AI agent operators paying inference providers with hard cost caps, metered by token or by second, and visible limits. |
-| Code quality | 20 | Pure core, typed boundaries, clippy clean, 70 server tests, slop check, honest limits, llms.txt. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, 76 server tests, slop check, honest limits, llms.txt. |
 
 ## Milestones
 
@@ -172,9 +172,12 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
       recorded in `docs/DORAHACKS.md`).
 - [x] Paywall item purchase on chain, cumulative on the channel, with tx hash in the receipt
       and `PAYMENT-RESPONSE`.
-- [ ] Success `PAYMENT-RESPONSE` header for the paid stream close.
+- [x] Success `PAYMENT-RESPONSE` trailer for the paid stream close.
 - [ ] Period-based on-chain spend permission to back the rolling window.
-- [ ] Replace scripted source with an optional real model adapter.
+- [x] Optional OpenAI-compatible model adapter (`MODEL_BASE_URL`, `MODEL_API_KEY`).
+- [x] Durable state file for settled sessions, receipts, rows, and channel total
+      (`DEMO_STATE_PATH`).
+- [x] Browser wallet connect on `site/signin.html` for Varial, xBull, Albedo, and LOBSTR.
 - [ ] Public URL, demo video, BUIDL page, filled proof table.
 
 ## Testnet state
@@ -193,9 +196,11 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 - Contract is unaudited.
 - Stream close and paywall item purchase are on chain on testnet when configured.
-- Output is scripted, not live inference.
-- Session storage is in memory. Optional wallet spend ledger persists to JSON for one writer.
-- Wallet sign-in is not wired.
+- Output is scripted unless the optional model adapter is configured.
+- Session storage is in memory unless `DEMO_STATE_PATH` is set. Active streams are not
+  persisted. Optional wallet spend ledger persists to JSON for one writer.
+- Wallet sign-in connects a browser wallet and stores the public key locally. It does not
+  sign a login challenge or create a gateway session.
 - Rolling period limit is off chain.
 - x402 scheme is custom to Glasswing.
 - Demo wallet is server configured and server held.

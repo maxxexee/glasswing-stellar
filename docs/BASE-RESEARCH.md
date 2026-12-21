@@ -212,8 +212,8 @@ per-token billing product.
 - The streaming close and the paywall item purchase call the channel contract `settle` and
   settle on chain when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. The paywall
   `PAYMENT-RESPONSE` then reports `settlementMode: "onchain"` and the transaction hash; the
-  final SSE receipt does the same. The paid stream route does not send a success
-  `PAYMENT-RESPONSE` header yet.
+  final SSE receipt does the same. The paid stream route sends the close settlement as a
+  `PAYMENT-RESPONSE` HTTP trailer on a normal close.
 - The rolling 24-hour budget is enforced off chain by the gateway wallet. The contract
   enforces the session `max_amount`, payee, and token. A period-based on-chain Spend
   Permission is future work.

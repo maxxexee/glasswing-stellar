@@ -10,7 +10,7 @@ export function ModeBanner({ info, billingMode }: { info: DemoInfo; billingMode:
   return (
     <div className="demo-banner">
       <div className="demo-banner-modes">
-        <span className="tag">scripted answer</span>
+        <span className="tag">{info.mode.tokens === "model" ? "live model" : "scripted answer"}</span>
         <span className={`tag ${onchain ? "ok" : "warn"}`}>
           {onchain ? "on-chain settle" : "simulated close"}
         </span>

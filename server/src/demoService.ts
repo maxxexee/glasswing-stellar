@@ -14,15 +14,29 @@ import {
   type SessionEntry,
 } from "./demoSupport.js";
 import { ActivityLog } from "./activityLog.js";
+import {
+  challengeEvent,
+  secondTickEvent,
+  toReceipt,
+  toView,
+  tokenEvent,
+  type DemoEventContext,
+} from "./demoEvents.js";
 import { settleItemSale, type ItemSale, type ItemSaleInput } from "./itemSale.js";
 import { formatUnits, parseUnits, pricePerSecondUnits, pricePerTokenUnits } from "./metering.js";
 import {
   MeteredSession,
   type CommitmentSigner,
   type SessionSnapshot,
-  type UnitGrant,
 } from "./meteredSession.js";
-import { chunksForPreset, listPresets, tokensForPreset } from "./scriptedSource.js";
+import { modelConfigFromConfig, modelTokens, type ModelConfig } from "./modelSource.js";
+import { chunkTokens, listPresets, promptForPreset, tokensForPreset } from "./scriptedSource.js";
+import {
+  JsonSessionStore,
+  rememberView,
+  type SessionState,
+  type SessionStore,
+} from "./sessionStore.js";
 import type { ChannelQuery } from "./store.js";
 import type {
   BillingMode,
@@ -36,8 +50,6 @@ import type {
   SessionReceipt,
   SessionView,
   StreamRow,
-  TokenEvent,
-  SecondTickEvent,
 } from "./types.js";
 
 const DEMO_LABEL = "Demo inference channel";
@@ -68,7 +80,6 @@ export class DemoGateway implements ChannelQuery {
   readonly tokenIntervalMs: number;
   readonly secondIntervalMs: number;
   readonly wordsPerSecond: number;
-  private readonly config: Config;
   private readonly network: Network;
   private readonly decimals: number;
   private readonly priceUsdc: string;
@@ -90,16 +101,20 @@ export class DemoGateway implements ChannelQuery {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly receipts = new Map<string, SessionReceipt>();
   private readonly pendingSettlements = new Map<string, Promise<SessionReceipt>>();
+  private readonly settledViews = new Map<string, SessionView>();
   private readonly activity: ActivityLog;
+  private readonly events: DemoEventContext;
+  private readonly model: ModelConfig | null;
+  private readonly stateStore: SessionStore | null;
   private latestSessionId: string | null = null;
   private activeSessionId: string | null = null;
   private itemInFlight = false;
+  private startingSession = false;
   /** Channel-wide cumulative amount already signed across settled and live sessions. */
   private channelCommittedUnits = 0n;
   private channelBaseSynced = false;
 
   constructor(config: Config, options: DemoGatewayOptions = {}) {
-    this.config = config;
     this.network = config.STELLAR_NETWORK;
     this.decimals = config.TOKEN_DECIMALS;
     this.priceUsdc = config.PRICE_PER_TOKEN_USDC;
@@ -118,12 +133,30 @@ export class DemoGateway implements ChannelQuery {
     this.merchantAddress = config.MERCHANT_ADDRESS ?? deriveAccount("provider");
     this.now = options.now ?? (() => new Date());
     this.newId = options.newId ?? (() => randomUUID());
-    this.activity = new ActivityLog(this.decimals, this.now);
     this.createdAt = this.now().toISOString();
     this.commitmentSecret = config.DEMO_COMMITMENT_SECRET ?? Keypair.random().secret();
     this.commitmentPublicKey = Keypair.fromSecret(this.commitmentSecret).publicKey();
     this.settler = options.settler ?? channelSettlerFromConfig(config);
     this.settlementMode = this.settler ? "onchain" : "simulated";
+    this.model = modelConfigFromConfig(config);
+    this.stateStore = config.DEMO_STATE_PATH ? new JsonSessionStore(config.DEMO_STATE_PATH) : null;
+    const state = this.stateStore?.load() ?? null;
+    this.activity = new ActivityLog(this.decimals, this.now, state?.rows);
+    this.events = {
+      network: this.network,
+      channelAddress: this.channelAddress,
+      commitmentPublicKey: this.commitmentPublicKey,
+      tokenCode: config.TOKEN_CODE,
+      budgetUsdc: this.budgetUsdc,
+      decimals: this.decimals,
+      priceUsdc: this.priceUsdc,
+      priceSecondUsdc: this.priceSecondUsdc,
+      priceUnitsValue: this.priceUnitsValue,
+      priceSecondUnitsValue: this.priceSecondUnitsValue,
+      budgetUnitsValue: this.budgetUnitsValue,
+      wordsPerSecond: this.wordsPerSecond,
+    };
+    if (state) this.restore(state);
   }
 
   info(): DemoInfo {
@@ -137,7 +170,7 @@ export class DemoGateway implements ChannelQuery {
       wordsPerSecond: this.wordsPerSecond,
       presets: listPresets(this.wordsPerSecond),
       mode: {
-        tokens: "scripted",
+        tokens: this.model ? "model" : "scripted",
         settlement: this.settlementMode,
         note: this.settlementMode === "onchain" ? ONCHAIN_NOTE : SIMULATED_NOTE,
       },
@@ -153,14 +186,19 @@ export class DemoGateway implements ChannelQuery {
     presetId: string,
     billingMode: BillingMode = "token",
   ): Promise<ChallengeEvent | null> {
-    const units =
-      billingMode === "second"
-        ? chunksForPreset(presetId, this.wordsPerSecond)
-        : tokensForPreset(presetId);
-    if (!units) return null;
+    if (!promptForPreset(presetId)) return null;
     if (this.activeSessionId !== null) throw new ChannelBusyError();
-    if (this.itemInFlight) throw new ChannelBusyError("An item purchase is still settling. Wait for it to finish.");
-    await this.syncChannelBase();
+    if (this.itemInFlight || this.startingSession) {
+      throw new ChannelBusyError("Another payment is settling on this channel. Wait for it to finish.");
+    }
+    this.startingSession = true;
+    let units: string[] | null;
+    try {
+      await this.syncChannelBase();
+      units = await this.resolveUnits(presetId, billingMode);
+    } finally {
+      this.startingSession = false;
+    }
     const id = this.newId();
     const signer = this.signer();
     const pricePerUnitUnits =
@@ -186,7 +224,16 @@ export class DemoGateway implements ChannelQuery {
     });
     this.activeSessionId = id;
     this.latestSessionId = id;
-    return this.challengeEvent(engine);
+    return challengeEvent(this.events, engine);
+  }
+
+  /** Output units from the live model adapter when configured, else the scripted presets. */
+  private async resolveUnits(presetId: string, billingMode: BillingMode): Promise<string[]> {
+    const prompt = promptForPreset(presetId) ?? "";
+    const words = this.model
+      ? await modelTokens(this.model, prompt)
+      : (tokensForPreset(presetId) ?? []);
+    return billingMode === "second" ? chunkTokens(words, this.wordsPerSecond) : words;
   }
 
   /** Signs and records the next token or second, or returns null when the stream stopped. */
@@ -198,8 +245,8 @@ export class DemoGateway implements ChannelQuery {
     this.channelCommittedUnits = grant.commitment.amountUnits;
     this.activity.recordUnit(sessionId, entry.billingMode, grant);
     return entry.billingMode === "second"
-      ? this.secondTickEvent(entry, grant)
-      : this.tokenEvent(entry, grant);
+      ? secondTickEvent(this.events, entry, grant)
+      : tokenEvent(this.events, entry, grant);
   }
 
   walkAway(sessionId: string): void {
@@ -221,8 +268,9 @@ export class DemoGateway implements ChannelQuery {
    */
   async settle(sessionId: string): Promise<ReceiptEvent | null> {
     const entry = this.sessions.get(sessionId);
-    if (!entry) return null;
-    const receipt = this.receipts.get(sessionId) ?? (await this.settleOnce(sessionId, entry));
+    const stored = this.receipts.get(sessionId);
+    if (!entry) return stored ? { type: "receipt", receipt: { ...stored } } : null;
+    const receipt = stored ?? (await this.settleOnce(sessionId, entry));
     return { type: "receipt", receipt: { ...receipt } };
   }
 
@@ -249,16 +297,18 @@ export class DemoGateway implements ChannelQuery {
       closeEffectiveAtLedger: null,
       note: claim ? ONCHAIN_NOTE : SIMULATED_NOTE,
     });
-    const receipt = this.toReceipt(entry, settled);
+    const receipt = toReceipt(this.events, entry, settled);
     this.receipts.set(sessionId, receipt);
+    rememberView(this.settledViews, sessionId, toView(this.events, entry, settled));
     if (this.activeSessionId === sessionId) this.activeSessionId = null;
+    this.persist();
     return { ...receipt };
   }
 
   sessionView(sessionId: string): SessionView | null {
     const entry = this.sessions.get(sessionId);
-    if (!entry) return null;
-    return this.toView(entry, entry.engine.snapshot());
+    if (!entry) return this.settledViews.get(sessionId) ?? null;
+    return toView(this.events, entry, entry.engine.snapshot());
   }
 
   async list(): Promise<ChannelSummary[]> {
@@ -276,8 +326,8 @@ export class DemoGateway implements ChannelQuery {
   async get(address: string): Promise<ChannelView | null> {
     if (address !== this.channelAddress) return null;
     const latest = this.latestSnapshot();
-    const committed = latest?.committedUnits ?? 0n;
-    const withdrawn = latest?.phase === "settled" ? committed : 0n;
+    const committed = latest?.committedUnits ?? this.channelCommittedUnits;
+    const withdrawn = latest ? (latest.phase === "settled" ? committed : 0n) : this.channelCommittedUnits;
     return {
       address: this.channelAddress,
       label: DEMO_LABEL,
@@ -315,7 +365,7 @@ export class DemoGateway implements ChannelQuery {
    * purchase cannot share the channel, so either one in flight rejects the call.
    */
   async settleItem(input: ItemSaleInput): Promise<ItemSale> {
-    if (this.activeSessionId !== null) throw new ChannelBusyError();
+    if (this.activeSessionId !== null || this.startingSession) throw new ChannelBusyError();
     if (this.itemInFlight) {
       throw new ChannelBusyError("An item purchase is already settling. Wait for it to finish.");
     }
@@ -333,10 +383,29 @@ export class DemoGateway implements ChannelQuery {
       );
       this.channelCommittedUnits = sale.amountUnits;
       this.activity.recordItem(input, sale);
+      this.persist();
       return sale;
     } finally {
       this.itemInFlight = false;
     }
+  }
+
+  /** Restores settled views, receipts, rows, and the settled channel total after a restart. */
+  private restore(state: SessionState): void {
+    this.channelCommittedUnits = state.channelCommittedUnits;
+    for (const view of state.views) this.settledViews.set(view.id, view);
+    for (const receipt of state.receipts) this.receipts.set(receipt.id, receipt);
+  }
+
+  /** Writes settled views, receipts, activity rows, and the channel total to the state file. */
+  private persist(): void {
+    if (!this.stateStore) return;
+    this.stateStore.save({
+      channelCommittedUnits: this.channelCommittedUnits,
+      views: [...this.settledViews.values()],
+      receipts: [...this.receipts.values()],
+      rows: this.activity.snapshot(),
+    });
   }
 
   private signer(): CommitmentSigner {
@@ -362,125 +431,5 @@ export class DemoGateway implements ChannelQuery {
   private latestSnapshot(): SessionSnapshot | null {
     if (this.latestSessionId === null) return null;
     return this.sessions.get(this.latestSessionId)?.engine.snapshot() ?? null;
-  }
-
-  private challengeEvent(engine: MeteredSession): ChallengeEvent {
-    const snapshot = engine.snapshot();
-    const base = {
-      type: "challenge" as const,
-      sessionId: snapshot.id,
-      channelAddress: snapshot.channelAddress,
-      network: snapshot.network,
-      protocol: "mpp" as const,
-      scheme: "channel" as const,
-      asset: this.config.TOKEN_CODE,
-      budgetUsdc: this.budgetUsdc,
-      budgetUnits: this.budgetUnitsValue.toString(),
-      commitmentKey: this.commitmentPublicKey,
-      initialCommitment: this.commitmentView(snapshot),
-    };
-    if (snapshot.billingMode === "second") {
-      return {
-        ...base,
-        billingMode: "second",
-        pricePerSecondUsdc: this.priceSecondUsdc,
-        pricePerSecondUnits: this.priceSecondUnitsValue.toString(),
-        maxSeconds: engine.maxUnits,
-        totalSeconds: snapshot.totalUnits,
-        wordsPerSecond: this.wordsPerSecond,
-      };
-    }
-    return {
-      ...base,
-      billingMode: "token",
-      pricePerTokenUsdc: this.priceUsdc,
-      pricePerTokenUnits: this.priceUnitsValue.toString(),
-      maxTokens: engine.maxUnits,
-      totalTokens: snapshot.totalUnits,
-    };
-  }
-
-  private tokenEvent(entry: SessionEntry, grant: UnitGrant): TokenEvent {
-    const snapshot = entry.engine.snapshot();
-    return {
-      type: "token",
-      billingMode: "token",
-      sessionId: snapshot.id,
-      index: grant.index,
-      text: grant.text,
-      totalTokens: grant.totalUnits,
-      tokensDelivered: snapshot.unitsDelivered,
-      commitment: { amountUnits: grant.commitment.amountUnits.toString(), signature: grant.commitment.signature },
-      committedUsdc: formatUnits(grant.committedUnits, this.decimals),
-      leftUsdc: formatUnits(grant.leftUnits, this.decimals),
-      budgetUsdc: this.budgetUsdc,
-    };
-  }
-
-  private secondTickEvent(entry: SessionEntry, grant: UnitGrant): SecondTickEvent {
-    const snapshot = entry.engine.snapshot();
-    return {
-      type: "tick",
-      billingMode: "second",
-      sessionId: snapshot.id,
-      index: grant.index,
-      text: grant.text,
-      totalSeconds: grant.totalUnits,
-      secondsDelivered: snapshot.unitsDelivered,
-      commitment: { amountUnits: grant.commitment.amountUnits.toString(), signature: grant.commitment.signature },
-      committedUsdc: formatUnits(grant.committedUnits, this.decimals),
-      leftUsdc: formatUnits(grant.leftUnits, this.decimals),
-      budgetUsdc: this.budgetUsdc,
-    };
-  }
-
-  private toReceipt(entry: SessionEntry, snapshot: SessionSnapshot): SessionReceipt {
-    const view = this.toView(entry, snapshot);
-    if (view.outcome === null || view.settlement === null || view.endedAt === null) {
-      throw new Error("settled session is missing outcome, settlement, or end time");
-    }
-    const { outcome, settlement, endedAt, ...rest } = view;
-    return { ...rest, outcome, settlement, endedAt };
-  }
-
-  private toView(entry: SessionEntry, snapshot: SessionSnapshot): SessionView {
-    const base = {
-      id: snapshot.id,
-      channelAddress: snapshot.channelAddress,
-      network: snapshot.network,
-      presetId: entry.presetId,
-      phase: snapshot.phase,
-      outcome: snapshot.outcome,
-      committedUsdc: formatUnits(snapshot.committedUnits, this.decimals),
-      budgetUsdc: this.budgetUsdc,
-      leftUsdc: formatUnits(snapshot.budgetUnits - snapshot.committedUnits, this.decimals),
-      latestCommitment: this.commitmentView(snapshot),
-      settlement: snapshot.settlement ? { ...snapshot.settlement } : null,
-      startedAt: snapshot.startedAt,
-      endedAt: snapshot.endedAt,
-    };
-    if (snapshot.billingMode === "second") {
-      return {
-        ...base,
-        billingMode: "second",
-        secondsDelivered: snapshot.unitsDelivered,
-        totalSeconds: snapshot.totalUnits,
-        pricePerSecondUsdc: this.priceSecondUsdc,
-      };
-    }
-    return {
-      ...base,
-      billingMode: "token",
-      tokensDelivered: snapshot.unitsDelivered,
-      totalTokens: snapshot.totalUnits,
-      pricePerTokenUsdc: this.priceUsdc,
-    };
-  }
-
-  private commitmentView(snapshot: SessionSnapshot): { amountUnits: string; signature: string } {
-    return {
-      amountUnits: snapshot.latestCommitment.amountUnits.toString(),
-      signature: snapshot.latestCommitment.signature,
-    };
   }
 }

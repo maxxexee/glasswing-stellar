@@ -171,7 +171,7 @@ export type DemoInfo = {
   secondIntervalMs: number;
   wordsPerSecond: number;
   presets: DemoPreset[];
-  mode: { tokens: "scripted"; settlement: "simulated" | "onchain"; note: string };
+  mode: { tokens: "scripted" | "model"; settlement: "simulated" | "onchain"; note: string };
 };
 
 type ChallengeBase = {

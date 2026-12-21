@@ -4,6 +4,7 @@ import { parseBillingMode } from "./billingMode.js";
 import { ChannelBusyError, type DemoGateway } from "./demoService.js";
 import { runMeteredStream } from "./demoStream.js";
 import { SettlementFailedError } from "./itemSale.js";
+import { ModelFailedError } from "./modelSource.js";
 import { sendError } from "./routes.js";
 import { SpendControlError } from "./x402/types.js";
 import type { X402StreamService } from "./x402/service.js";
@@ -64,6 +65,10 @@ export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402St
     } catch (error) {
       if (error instanceof ChannelBusyError) {
         sendError(res, 409, "channel_busy", error.message);
+        return;
+      }
+      if (error instanceof ModelFailedError) {
+        sendError(res, 502, "model_failed", error.message);
         return;
       }
       if (error instanceof SpendControlError) {

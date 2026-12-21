@@ -20,11 +20,11 @@ Working now, verified on 2026-12-21:
   `max_amount` session budget. `cargo test`: 31 passed. Clippy clean. Deployed to testnet at
   `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT` (10 USDC deposit, 1 USDC
   session budget). The contract is unaudited.
-- `server/`: Express gateway with three layers (`npm test`: 70 passed; `npm run typecheck`
+- `server/`: Express gateway with three layers (`npm test`: 76 passed; `npm run typecheck`
   clean):
   - **Paywall layer:** lists fixed price items at 0.002 USDC and serves the base x402 flow:
     402 quote for the exact price, signed item proof, one wallet debit, item delivery, and a
-    success `PAYMENT-RESPONSE` header marked `settlementMode: "simulated"`.
+    success `PAYMENT-RESPONSE` header with the receipt settlement mode and transaction hash.
   - **Streaming layer:** signs a real ed25519 `chancmmt` commitment for every delivered token
     or metered second, verifies it, enforces the budget, streams SSE events, settles
     delivered units on walk away, and calls the channel contract `settle` at close with the
@@ -47,22 +47,27 @@ Working now, verified on 2026-12-21:
 
 Not done yet:
 
-- The paywall item purchase settles on chain through the same channel when
-  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Its success `PAYMENT-RESPONSE` carries
-  `settlementMode: "onchain"` and the transaction hash. Without those variables it is
-  simulated.
-- The x402 paid stream reports its close in the final SSE receipt. It does not send a
-  success `PAYMENT-RESPONSE` header yet.
-- Demo output is scripted, not live LLM inference. Second mode uses a 1 second timer and
-  25 scripted words per second.
-- Wallet sign-in buttons on `site/signin.html` are placeholders.
+- Paywall item purchase and stream close settle on chain through the same channel when
+  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Without those variables both are
+  marked simulated.
+- The x402 paid stream sends its close settlement in a `PAYMENT-RESPONSE` HTTP trailer after
+  the final SSE receipt. A normal stream close adds the trailer; an aborted stream cannot.
+  Node `fetch` does not expose HTTP trailers, so the final SSE receipt carries the same
+  settlement for browser clients.
+- Demo output is scripted unless `MODEL_BASE_URL` and `MODEL_API_KEY` point at an
+  OpenAI-compatible chat completions endpoint. Second mode uses a 1 second timer and 25
+  words per second from the selected source.
+- `site/signin.html` connects Varial, xBull, Albedo, and LOBSTR through their browser APIs
+  and stores the public key in the browser. It does not sign a login challenge, and the
+  gateway does not issue a session.
 - The x402 scheme `glasswing-channel` is Glasswing's custom channel scheme, modeled on the
   official `batch-settlement` flow. It is not the official EVM contract and not the official
   `@x402/stellar` `exact` scheme.
-- Sessions and stream rows live in memory and reset on restart. On the first session after a
-  restart the gateway reads the channel's on-chain withdrawn total, so cumulative claims stay
-  valid on the same channel. The wallet ledger can persist across restarts with
-  `X402_SPEND_STORE_PATH`.
+- Settled sessions, receipts, rows, and the channel total can persist with
+  `DEMO_STATE_PATH`. Active streams are not persisted. Without that variable everything
+  resets on restart. On the first session after a restart the gateway reads the channel's
+  on-chain withdrawn total, so cumulative claims stay valid on the same channel. The wallet
+  ledger can persist across restarts with `X402_SPEND_STORE_PATH`.
 - The demo agent wallet policy is configured by the gateway operator and held by the server.
 
 Full rubric map, proof table, and the 90 second judge path: `docs/DORAHACKS.md`.
@@ -216,7 +221,9 @@ settlement per session, and honest simulation labels. Details and source links:
 - The streaming close and the paywall item purchase are on chain on testnet when
   `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. A gateway without those variables
   marks both closes `SIMULATED CLOSE`.
-- Demo tokens come from a scripted source in `server/src/scriptedSource.ts`.
+- Demo tokens come from the scripted presets in `server/src/scriptedSource.ts`, or from the
+  optional model adapter in `server/src/modelSource.ts` when `MODEL_BASE_URL` and
+  `MODEL_API_KEY` are set.
 - The x402 scheme is custom to Glasswing. A standard x402 Stellar client needs custom scheme
   registration.
 

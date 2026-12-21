@@ -12,10 +12,10 @@ Hacks: Full Orbit (Wild idea).
   `max_amount` session budget. 31 cargo tests pass. Clippy clean. Deployed to testnet at
   CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT (10 USDC deposit, 1 USDC max
   budget).
-- Gateway in `server/`: Express + TypeScript. 70 Vitest tests pass, typecheck clean.
+- Gateway in `server/`: Express + TypeScript. 76 Vitest tests pass, typecheck clean.
   - Paywall: fixed price demo items at 0.002 USDC, 402 quote for the exact price, signed
     item proof (glasswing.x402.item.open.v1), one wallet debit, item delivery with success
-    PAYMENT-RESPONSE marked settlementMode simulated.
+    PAYMENT-RESPONSE with settlementMode matching the item settlement and its tx hash.
   - Streaming: signs real ed25519 chancmmt commitments per delivered token or per metered
     second (XDR map with amount, channel, domain, network), enforces the budget, streams SSE
     events, walk away settles only delivered units. At close the gateway calls the channel
@@ -58,13 +58,16 @@ Hacks: Full Orbit (Wild idea).
 
 - Paywall item purchase and stream close are simulated when the gateway has no
   CHANNEL_CONTRACT or MERCHANT_SECRET_KEY.
-- The x402 paid stream reports its close in the final SSE receipt and sends no success
-  PAYMENT-RESPONSE header yet.
-- Demo output is scripted, not a live model. The token source is replaceable. Second mode uses
-  a 1 second timer and 25 scripted words per second.
-- Wallet sign-in buttons are placeholders.
-- Session and stream row storage is in memory. Wallet ledger persistence is optional JSON
-  with one writer.
+- The x402 paid stream sends the close settlement in a PAYMENT-RESPONSE HTTP trailer after the
+  final SSE receipt. Aborted streams cannot send trailers. Node fetch does not expose
+  trailers; the final SSE receipt carries the same settlement.
+- Demo output is scripted unless MODEL_BASE_URL and MODEL_API_KEY set an OpenAI-compatible
+  chat completions adapter. Second mode uses a 1 second timer and 25 words per second.
+- site/signin.html connects Varial, xBull, Albedo, and LOBSTR in the browser and stores the
+  public key locally. It does not sign a login challenge or create a gateway session.
+- Settled sessions, receipts, rows, and the channel total persist when DEMO_STATE_PATH is set.
+  Active streams are not persisted. Wallet ledger persistence is optional JSON with one
+  writer.
 - Rolling 24h wallet limit is off chain. Contract enforces session max_amount, payee, token.
 - x402 scheme `glasswing-channel` is custom, modeled on batch-settlement. Not official EVM
   batch-settlement and not @x402/stellar exact.

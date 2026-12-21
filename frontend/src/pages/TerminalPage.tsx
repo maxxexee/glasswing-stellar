@@ -132,10 +132,12 @@ function StreamCard({
   output,
   running,
   billingMode,
+  answerKind,
 }: {
   output: string;
   running: boolean;
   billingMode: BillingMode;
+  answerKind: "scripted" | "model";
 }) {
   const outputRef = useRef<HTMLDivElement>(null);
   const unit = billingMode === "second" ? "second" : "token";
@@ -149,7 +151,9 @@ function StreamCard({
     <section className="card">
       <div className="card-head">
         <h2 className="card-title">Stream</h2>
-        <span className="hint">scripted answer · one proof per {unit}</span>
+        <span className="hint">
+          {answerKind === "model" ? "live model" : "scripted answer"} · one proof per {unit}
+        </span>
       </div>
       <div
         className="terminal-output"
@@ -174,16 +178,23 @@ function TerminalLayout({
   terminal,
   limits,
   billingMode,
+  answerKind,
 }: {
   terminal: ReturnType<typeof useTerminal>;
   limits: ReturnType<typeof useWalletLimits>;
   billingMode: BillingMode;
+  answerKind: "scripted" | "model";
 }) {
   const running = terminal.phase === "streaming";
   return (
     <div className="terminal-layout">
       <div className="terminal-slot terminal-stream">
-        <StreamCard output={terminal.output} running={running} billingMode={billingMode} />
+        <StreamCard
+          output={terminal.output}
+          running={running}
+          billingMode={billingMode}
+          answerKind={answerKind}
+        />
       </div>
       <div className="terminal-slot terminal-meter">
         <MeterPanel meter={terminal.meter} phase={terminal.phase} billingMode={billingMode} />
@@ -321,7 +332,12 @@ export function TerminalPage({
       ) : !demo.error ? (
         <div className="skeleton skeleton-card" role="status" aria-label="Loading demo prompts" />
       ) : null}
-      <TerminalLayout terminal={terminal} limits={limits} billingMode={billingMode} />
+      <TerminalLayout
+        terminal={terminal}
+        limits={limits}
+        billingMode={billingMode}
+        answerKind={demo.info?.mode.tokens ?? "scripted"}
+      />
     </div>
   );
 }

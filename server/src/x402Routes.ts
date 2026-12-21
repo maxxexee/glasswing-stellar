@@ -6,6 +6,7 @@ import { parseBillingMode } from "./billingMode.js";
 import { ChannelBusyError } from "./demoService.js";
 import { runMeteredStream } from "./demoStream.js";
 import { SettlementFailedError } from "./itemSale.js";
+import { ModelFailedError } from "./modelSource.js";
 import { sendError } from "./routes.js";
 import {
   PAYMENT_REQUIRED_HEADER,
@@ -45,12 +46,8 @@ function sendSettlementError(res: Response, error: unknown): boolean {
   return false;
 }
 
-export function registerX402Routes(app: Express, service: X402StreamService): void {
-  app.get("/api/x402/items", (_req: Request, res: Response) => {
-    res.json(service.paywall.info());
-  });
-
-  app.get("/api/x402/item", async (req: Request, res: Response) => {
+function itemHandler(service: X402StreamService) {
+  return async (req: Request, res: Response): Promise<void> => {
     const itemId = typeof req.query.itemId === "string" ? req.query.itemId : "";
     if (!service.paywall.hasItem(itemId)) {
       sendError(res, 400, "invalid_item", "Pick an item from GET /api/x402/items.");
@@ -83,7 +80,15 @@ export function registerX402Routes(app: Express, service: X402StreamService): vo
       }
       throw error;
     }
+  };
+}
+
+export function registerX402Routes(app: Express, service: X402StreamService): void {
+  app.get("/api/x402/items", (_req: Request, res: Response) => {
+    res.json(service.paywall.info());
   });
+
+  app.get("/api/x402/item", itemHandler(service));
 
   app.get("/api/x402/stream", async (req: Request, res: Response) => {
     const presetId = presetIdFrom(req);
@@ -107,9 +112,15 @@ export function registerX402Routes(app: Express, service: X402StreamService): vo
     }
     try {
       const started = await service.openPaidStream(presetId, header);
-      await runMeteredStream(req, res, started.stream, started.challenge);
+      await runMeteredStream(req, res, started.stream, started.challenge, {
+        closeHeader: (receipt) => service.successHeader(started.walletAddress, receipt.receipt.settlement),
+      });
     } catch (error) {
       if (sendSettlementError(res, error)) return;
+      if (error instanceof ModelFailedError) {
+        sendError(res, 502, "model_failed", error.message);
+        return;
+      }
       if (error instanceof SpendControlError) {
         sendPaymentError(res, error, service);
         return;
