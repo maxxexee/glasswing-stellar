@@ -14,11 +14,20 @@ with real limits".
 
 ## One sentence
 
-Glasswing is the limits and streaming layer for x402 on Stellar: a saved agent wallet budget
-and a Soroban channel where an agent streams USDC per token to one inference provider, inside
-a session budget enforced on chain.
+Glasswing is the x402 payment layer for agents on Stellar: the base x402 loop for fixed price
+items, plus a saved agent wallet budget and a Soroban channel where an agent streams USDC
+per token or per second to one inference provider, inside a session budget enforced on
+chain.
 
-## Two layers
+## Payment paths and limits
+
+### Base x402 paywall
+
+- Fixed price demo items at 0.002 USDC: one 402 quote for the exact price, one signed item
+  proof (`glasswing.x402.item.open.v1`), one wallet capture, one delivery.
+- Success `PAYMENT-RESPONSE` has `settlementMode: "simulated"`. Item settlement is still
+  simulated. It uses the same wallet limits, ledger, and channel activity as a stream.
+- Pre-made demo items: an SVG flow diagram and a JSON header reference.
 
 ### 1. Limits layer
 
@@ -28,38 +37,50 @@ a session budget enforced on chain.
   per-payment cap, network/asset/payee allowlists, approaching-limit callbacks, and typed
   error codes matching Coinbase CDP x402 spend controls.
 - Pending reservations hold the full session budget before the stream starts. Delivered tokens
-  are captured once at close; the unused hold is released. Per-token vouchers do not add new
-  wallet debits.
+  or seconds are captured once at close; the unused hold is released. Meter vouchers do not
+  add new wallet debits.
 - Optional durable JSON spend ledger (`X402_SPEND_STORE_PATH`) with atomic replace.
 - On-chain hard cap: Soroban channel `max_amount`, fixed payee, fixed token.
 - Read-only `/api/x402/wallet` summary. The agent cannot raise its own limit.
 
 ### 2. Streaming layer
 
-- One Stellar MPP channel session, one cumulative ed25519 `chancmmt` commitment per token,
-  one settlement per session.
+- One Stellar MPP channel session, one cumulative ed25519 `chancmmt` commitment per token
+  or metered second, one settlement per session.
+- Two billing modes: per token (0.0001 USDC) and per second (0.004 USDC, 25 scripted words
+  per second). Both use the same channel, budget cap, and walk away flow.
 - SSE stream with live meter, protocol trace, walk away mid-answer, receipt.
 - x402 scheme `glasswing-channel` with `extra.settlementModel = "batch-settlement"`. The
   flow matches the official batch model (prepaid channel deposit, cumulative vouchers, one
   claim) but is custom to Glasswing on Stellar.
-- Honest demo labels: scripted tokens, simulated close, simulated settlement mode.
+- Honest labels: scripted output, simulated paywall settlement, and a stream close that is
+  on chain when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set (simulated otherwise).
 
 ## What the demo does today
 
-1. Terminal calls `GET /api/demo/stream?presetId=...`; server reserves the session budget from
-   the demo agent wallet, sends 402 challenge terms, and streams SSE.
-2. External agents can use the real x402 flow: `GET /api/x402/stream?presetId=...` returns
-   402 with `PAYMENT-REQUIRED`. A signed `PAYMENT-SIGNATURE` opens the SSE stream after quote,
-   signature, wallet policy, and reservation checks.
-3. For each token, the gateway signs a new cumulative `chancmmt` commitment, verifies it,
-   records it, and sends the token plus updated meter values.
-4. If the next token would pass the budget, the engine stops and closes the session.
-5. If the client aborts, the server settles with the latest commitment for delivered tokens
+1. Paywall page calls `GET /api/x402/items` and `POST /api/demo/item`; server reserves and
+   captures the exact item price, records one item row, and returns the item with a receipt.
+   External agents use `GET /api/x402/item?itemId=...` with a signed item proof.
+2. Terminal calls `GET /api/demo/stream?presetId=...&billingMode=token|second`; server
+   reserves the session budget from the demo agent wallet, sends 402 challenge terms, and
+   streams SSE.
+3. External agents can use the real x402 flow: `GET /api/x402/stream?presetId=...` returns
+   402 with `PAYMENT-REQUIRED`. Add `&billingMode=second` for per-second terms. A signed
+   `PAYMENT-SIGNATURE` opens the SSE stream after quote, signature, wallet policy, and
+   reservation checks.
+4. For each token or metered second, the gateway signs a new cumulative `chancmmt`
+   commitment, verifies it, records it, and sends the unit plus updated meter values.
+5. If the next unit would pass the budget, the engine stops and closes the session.
+6. If the client aborts, the server settles with the latest commitment for delivered units
    only, captures that spend, and releases the rest of the reservation.
-6. The receipt shows tokens delivered, USDC paid, USDC left, the latest signature, and a
-   SIMULATED CLOSE tag until the contract is deployed.
-7. The Agent wallet limits panel shows saved limit, per-payment cap, spent, pending, remaining,
+7. The receipt shows tokens or seconds delivered, USDC paid, USDC left, the latest signature,
+   and an On chain tag with the transaction hash when settlement is on chain (SIMULATED
+   CLOSE otherwise).
+8. The Agent wallet limits panel shows saved limit, per-payment cap, spent, pending, remaining,
    allowed network, allowed payee, and ledger rows.
+
+The terminal first visit opens an interactive 7-step walkthrough: dimmed page, spotlight on
+the target control, click-through, Skip, Esc, Back, Next, and Done.
 
 ## Architecture
 
@@ -67,22 +88,25 @@ a session budget enforced on chain.
 site/                 landing, sign-in, standalone dashboard (static)
 frontend/             React dashboard under /app
   src/api/            typed client and SSE reader
-  src/pages/          ChannelsPage, ChannelPage, TerminalPage, useTerminal
-  src/ui/             MeterPanel, LimitsPanel, TracePanel, ReceiptPanel, PresetPicker, ModeBanner
+  src/pages/          ChannelsPage, ChannelPage, TerminalPage, PaywallPage, useTerminal
+  src/ui/             MeterPanel, LimitsPanel, TracePanel, ReceiptPanel, PresetPicker, ModeBanner, GuidedTour
 server/               Express gateway
   src/x402/types.ts       limits types, official error codes, x402 payload types
   src/x402/policy.ts      spend control parsing, allowlists, per-payment/timeout checks
   src/x402/spendTracker.ts reservations, rolling ledger, capture/release
   src/x402/spendStore.ts  in-memory and JSON durable ledger
   src/x402/wallet.ts      AgentWallet, no starter allowance, registry, thresholds
-  src/x402/protocol.ts    x402 v2 headers, payment payload, open intent sign/verify
-  src/x402/challenges.ts  single-use 5 minute quotes
+  src/x402/protocol.ts    x402 v2 headers, payment payload, stream open intent sign/verify
+  src/x402/itemIntent.ts  signed fixed price item open intent
+  src/x402/paywall.ts     item quotes, purchase verification, capture, delivery
+  src/x402/challenges.ts  single-use 5 minute stream or item quotes
   src/x402/service.ts     quote/open/finalize orchestration, wallet view
-  src/x402Routes.ts       /api/x402/stream, /api/x402/wallet
+  src/paywallCatalog.ts   pre-made demo paywall items
+  src/x402Routes.ts       /api/x402/items, /api/x402/item, /api/x402/stream, /api/x402/wallet
   src/demoStream.ts       generic metered SSE runner with abort settle
   src/demoRoutes.ts       demo stream and session routes using the same wallet limits
   src/commitment.ts       chancmmt XDR encode/decode and ed25519 sign/verify
-  src/meteredSession.ts   pure session state machine, one commitment per token
+  src/meteredSession.ts   pure session state machine, one commitment per token or second
   src/demoService.ts      in-memory channel, session, and row storage
   src/scriptedSource.ts   scripted prompt presets (replace with a model adapter)
 contracts/
@@ -124,10 +148,10 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 | Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | x402 402 quote and signed stream, wallet limits panel, demo terminal, 49 server tests, 31 contract tests. Testnet deploy still missing. |
-| Innovation | 25 | Per-token MPP commitments plus official-style x402 limits and on-chain session budget. No tranche. |
-| Market fit | 25 | AI agent operators paying inference providers with hard cost caps and visible limits. |
-| Code quality | 20 | Pure core, typed boundaries, clippy clean, 49 server tests, slop check, honest limits, llms.txt. |
+| Working product | 30 | Base x402 paywall for fixed price items, x402 402 quote and signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 67 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes on chain. |
+| Innovation | 25 | Per-token and per-second MPP commitments plus official-style x402 limits and on-chain session budget. No tranche. |
+| Market fit | 25 | AI agent operators paying inference providers with hard cost caps, metered by token or by second, and visible limits. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, 67 server tests, slop check, honest limits, llms.txt. |
 
 ## Milestones
 
@@ -137,29 +161,36 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - [x] Stellar-native dashboard: channels, live terminal, meter, trace, receipt.
 - [x] Official x402 spend controls and agent wallet structure, 20 new server tests.
 - [x] x402 v2 quote, signed payment payload, paid stream, wallet limits endpoint and panel.
-- [ ] Testnet deploy: USDC SAC, channel contract, real close transaction and success
-      `PAYMENT-RESPONSE`.
-- [ ] Wire gateway to chain for real `close` and explorer links.
+- [x] Per-second metering: mode switch, 25-word chunks per second, x402 quote and demo path,
+      tests, preview rebuilt.
+- [x] Base x402 fixed price paywall: item catalog, signed item intent, success header,
+      dashboard page, preview, tests.
+- [x] Interactive 7-step walkthrough with dimmed backdrop, spotlight, click-through, Skip.
+- [x] Testnet deploy: USDC SAC, channel contract at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`, one real close transaction.
+- [x] Wire gateway to chain for real `close` and explorer links (three testnet settles
+      recorded in `docs/DORAHACKS.md`).
+- [ ] Paywall item purchase on chain. Item settlement is simulated today.
+- [ ] Success `PAYMENT-RESPONSE` header for the paid stream close.
 - [ ] Period-based on-chain spend permission to back the rolling window.
 - [ ] Replace scripted source with an optional real model adapter.
 - [ ] Public URL, demo video, BUIDL page, filled proof table.
 
-## Deploy next
+## Testnet state
 
-1. Install Stellar CLI 30.x.
-2. Build wasm: `stellar contract build --manifest-path contracts/glasswing-channel/Cargo.toml`.
-3. Fund a testnet deployer with friendbot.
-4. Deploy channel with testnet USDC SAC and `max_amount = 200000` (0.02 USDC), depositing at
-   least 0.02 USDC.
-5. Set `CHANNEL_CONTRACT`, `MERCHANT_ADDRESS`, `COMMITMENT_PUBLIC_KEY` in `server/.env`.
-6. Add a `closeWithLatestCommitment` path to the gateway, record the transaction hash, emit a
-   successful `PAYMENT-RESPONSE` header, and switch the receipt to `mode: "onchain"`.
+- Channel contract: `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`.
+- Deposit 10 USDC, session budget `max_amount` 1 USDC, testnet USDC SAC.
+- Gateway variables `CHANNEL_CONTRACT`, `MERCHANT_ADDRESS`, `OWNER_ADDRESS`,
+  `COMMITMENT_PUBLIC_KEY`, `MPP_SECRET_KEY`, `MERCHANT_SECRET_KEY` live in `server/.env`
+  (gitignored).
+- The gateway reads the channel withdrawn total on the first session after a restart, so
+  cumulative claims stay valid on the same channel.
+- Paywall item purchase does not call the contract and stays simulated.
 
 ## Known limits
 
 - Contract is unaudited.
-- Close is simulated in the demo.
-- Tokens are scripted, not live inference.
+- Stream close is on chain on testnet when configured. Paywall item purchase is simulated.
+- Output is scripted, not live inference.
 - Session storage is in memory. Optional wallet spend ledger persists to JSON for one writer.
 - Wallet sign-in is not wired.
 - Rolling period limit is off chain.

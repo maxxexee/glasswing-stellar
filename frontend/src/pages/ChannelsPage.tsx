@@ -13,14 +13,14 @@ type ChannelsPageProps = {
 function EmptyState() {
   return (
     <div className="empty-state">
-      <div className="empty-icon">+</div>
+      <div className="empty-icon" aria-hidden="true">+</div>
       <h2>No channels yet</h2>
       <p className="lede">
-        A channel is a Soroban contract with one payee and a session budget in USDC.
-        When a channel is open, a stream appears here.
+        A channel pays one provider for fixed price items and metered streams from a fixed
+        budget in USDC. When a channel opens, it appears here.
       </p>
       <div className="page-head-actions">
-        <a className="btn primary" href="#/terminal">Open the live terminal</a>
+        <a className="btn primary" href="#/terminal">Try the live demo</a>
       </div>
     </div>
   );
@@ -31,15 +31,16 @@ function TerminalCallout({ channelHref }: { channelHref: string | null }) {
     <section className="hero">
       <div>
         <div className="eyebrow">Try it now · no wallet needed</div>
-        <h2>Watch an answer pay for itself, token by token.</h2>
+        <h2>Pay once for an item, or stream an answer unit by unit.</h2>
         <p className="lede">
-          The terminal signs a real Stellar commitment for every token, stops at the session
-          budget, and closes with the latest commitment when you walk away mid-answer.
+          Start with the base x402 loop: a 402 price, a signed proof, and one delivered item.
+          Then stream an answer and pay per token or per second, capped by the session budget.
         </p>
       </div>
       <div className="hero-actions">
-        <a className="btn primary" href="#/terminal">Run the live terminal</a>
-        {channelHref ? <a className="btn" href={channelHref}>Inspect the demo channel</a> : null}
+        <a className="btn primary" href="#/paywall">Pay once</a>
+        <a className="btn" href="#/terminal">Try the live stream</a>
+        {channelHref ? <a className="btn" href={channelHref}>View demo channel</a> : null}
       </div>
     </section>
   );
@@ -48,24 +49,32 @@ function TerminalCallout({ channelHref }: { channelHref: string | null }) {
 function ChannelCard({ channel }: { channel: ChannelSummary }) {
   return (
     <a className="channel-card" href={`#/channel/${encodeURIComponent(channel.address)}`}>
-      <div className="channel-card-head">
+      <div className="channel-card-main">
         <span className="channel-card-name">{channel.label}</span>
         <span className={`tag ${channel.status === "open" ? "ok" : ""}`}>{channel.status}</span>
       </div>
-      <div className="channel-meta">
-        <span className="mono">payee {shortAddress(channel.merchant)}</span>
+      <div className="channel-card-cell">
+        <span className="channel-card-label">Pays</span>
+        <span className="mono channel-card-value">{shortAddress(channel.merchant)}</span>
       </div>
-      <div className="channel-card-foot">
-        <span>opened {timestamp(channel.createdAt)}</span>
-        <span>open channel &rarr;</span>
+      <div className="channel-card-cell">
+        <span className="channel-card-label">Opened</span>
+        <span className="channel-card-value">{timestamp(channel.createdAt)}</span>
       </div>
+      <span className="channel-card-cta">View channel &rarr;</span>
     </a>
   );
 }
 
 function ChannelList({ channels, loading }: { channels: ChannelSummary[]; loading: boolean }) {
   if (loading && channels.length === 0) {
-    return <p className="muted">Reading channels from the gateway…</p>;
+    return (
+      <div className="channel-cards" role="status" aria-label="Loading channels">
+        <span className="sr-only">Loading channels...</span>
+        <div className="skeleton skeleton-row" aria-hidden="true" />
+        <div className="skeleton skeleton-row" aria-hidden="true" />
+      </div>
+    );
   }
   if (channels.length === 0) return <EmptyState />;
   return (
@@ -80,29 +89,29 @@ function ContractRules({ health }: { health: Health | null }) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2 className="card-title">What the channel contract enforces</h2>
+        <h2 className="card-title">What the contract enforces</h2>
         <span className="hint">{label}</span>
       </div>
       <div className="grid-3 stagger">
         <div>
           <div className="section-label">1 · Session budget</div>
           <p className="card-sub">
-            The budget is fixed at open. Settle and close reject any commitment above it,
-            even with a valid signature.
+            The budget is fixed when the channel opens. The contract rejects any payment
+            above it, even with a valid signature.
           </p>
         </div>
         <div>
-          <div className="section-label">2 · One payee</div>
+          <div className="section-label">2 · One provider</div>
           <p className="card-sub">
-            The recipient is fixed at open. The agent commitment key can pay that address
-            and no other.
+            The provider address is fixed when the channel opens. Payments can go to that
+            address only.
           </p>
         </div>
         <div>
           <div className="section-label">3 · Close and refund</div>
           <p className="card-sub">
-            The payee settles with the latest commitment. The owner can start a close and
-            reclaim the rest after the delay.
+            The provider settles with the latest payment proof. The owner can close the
+            channel and get the rest back after the delay.
           </p>
         </div>
       </div>
@@ -117,20 +126,23 @@ export function ChannelsPage({ channels, health, loading, error, onRetry }: Chan
     <div className="page">
       <header className="page-head">
         <div>
-          <div className="eyebrow">Stellar · Soroban · MPP</div>
+          <div className="eyebrow">{health ? `Stellar ${health.network}` : "Stellar"}</div>
           <h1>Channels</h1>
           <p className="lede">
-            Each channel lets an agent stream per-token payments to one inference provider,
-            inside a session budget written into a Soroban contract.
+            Each channel pays one provider for fixed price items and metered streams from a
+            fixed budget. The Stellar contract enforces the budget and the provider address.
           </p>
-        </div>
-        <div className="page-head-actions">
-          <a className="btn primary" href="#/terminal">Open the live terminal</a>
-          <button type="button" className="btn sm" onClick={onRetry}>Refresh</button>
         </div>
       </header>
 
-      {error ? <Notice kind="error" title="The gateway could not list channels">{error}</Notice> : null}
+      {error ? (
+        <Notice kind="error" title="Could not load channels">
+          {error}
+          <div className="notice-actions">
+            <button type="button" className="btn sm" onClick={onRetry}>Try again</button>
+          </div>
+        </Notice>
+      ) : null}
       <TerminalCallout channelHref={channelHref} />
       <ChannelList channels={channels} loading={loading} />
       <ContractRules health={health} />

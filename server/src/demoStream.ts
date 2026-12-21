@@ -1,13 +1,13 @@
 import type { Request, Response } from "express";
 
-import type { ChallengeEvent, ReceiptEvent, TokenEvent } from "./types.js";
+import type { ChallengeEvent, MeteredChunkEvent, ReceiptEvent } from "./types.js";
 
 export type MeteredStream = {
   sessionId: string;
   intervalMs: number;
-  nextToken(): TokenEvent | null;
+  nextChunk(): MeteredChunkEvent | null;
   onClientGone(): void;
-  settle(): ReceiptEvent | null;
+  settle(): Promise<ReceiptEvent | null>;
 };
 
 function sleep(ms: number): Promise<void> {
@@ -30,7 +30,7 @@ function openStream(res: Response): void {
 
 /**
  * Streams a metered session as server-sent events. The client can abort at any
- * moment; the session settles for delivered tokens only and releases the rest
+ * moment; the session settles for delivered units only and releases the rest
  * of its reservation.
  */
 export async function runMeteredStream(
@@ -43,11 +43,18 @@ export async function runMeteredStream(
   writeEvent(res, challenge);
   let closed = false;
   let finished = false;
+  const settleQuietly = (): void => {
+    stream
+      .settle()
+      .catch((error: unknown) => {
+        process.stderr.write(`stream ${stream.sessionId} settle failed: ${String(error)}\n`);
+      });
+  };
   const closeEarly = (): void => {
     if (finished) return;
     finished = true;
     stream.onClientGone();
-    stream.settle();
+    settleQuietly();
   };
   req.on("close", () => {
     closed = true;
@@ -55,19 +62,23 @@ export async function runMeteredStream(
   });
   try {
     while (!closed) {
-      const event = stream.nextToken();
+      const event = stream.nextChunk();
       if (!event) break;
       writeEvent(res, event);
       if (stream.intervalMs > 0) await sleep(stream.intervalMs);
     }
     if (closed) return;
     finished = true;
-    const receipt = stream.settle();
+    const receipt = await stream.settle();
     if (receipt) writeEvent(res, receipt);
     res.end();
   } catch (error) {
     process.stderr.write(`stream ${stream.sessionId} failed: ${String(error)}\n`);
-    closeEarly();
+    if (!finished) {
+      finished = true;
+      stream.onClientGone();
+      settleQuietly();
+    }
     if (!res.writableEnded) res.end();
   }
 }

@@ -6,8 +6,9 @@ import type { Config } from "../config.js";
 import type { DemoGateway } from "../demoService.js";
 import type { MeteredStream } from "../demoStream.js";
 import { parseUnits } from "../metering.js";
-import type { ChallengeEvent, DemoPreset, ReceiptEvent } from "../types.js";
+import type { BillingMode, ChallengeEvent, DemoPreset, Network, ReceiptEvent } from "../types.js";
 import { ChallengeBook } from "./challenges.js";
+import { Paywall } from "./paywall.js";
 import { resolveSpendControls } from "./policy.js";
 import {
   decodePaymentHeader,
@@ -63,12 +64,16 @@ export class X402StreamService {
   readonly registry = new AgentWalletRegistry();
   readonly wallet: AgentWallet;
   readonly network: string;
+  readonly paywall: Paywall;
   private readonly demo: DemoGateway;
+  private readonly networkName: Network;
   private readonly decimals: number;
   private readonly asset: string;
   private readonly priceUsdc: string;
+  private readonly priceSecondUsdc: string;
   private readonly budgetUsdc: string;
   private readonly priceUnits: bigint;
+  private readonly priceSecondUnits: bigint;
   private readonly budgetUnits: bigint;
   private readonly presets = new Map<string, DemoPreset>();
   private readonly challenges: ChallengeBook;
@@ -80,10 +85,13 @@ export class X402StreamService {
     const newId = options.newId ?? (() => randomUUID());
     this.decimals = config.TOKEN_DECIMALS;
     this.priceUsdc = config.PRICE_PER_TOKEN_USDC;
+    this.priceSecondUsdc = config.PRICE_PER_SECOND_USDC;
     this.budgetUsdc = config.DEMO_BUDGET_USDC;
     this.priceUnits = demo.priceUnitsValue;
+    this.priceSecondUnits = demo.priceSecondUnitsValue;
     this.budgetUnits = demo.budgetUnitsValue;
     this.network = caip2Network(config.STELLAR_NETWORK);
+    this.networkName = config.STELLAR_NETWORK;
     this.asset = config.TOKEN_CONTRACT ?? defaultAsset(config.STELLAR_NETWORK);
     for (const preset of demo.info().presets) this.presets.set(preset.id, preset);
     this.challenges = new ChallengeBook({ now, newId });
@@ -119,26 +127,38 @@ export class X402StreamService {
       onApproachingLimit: notify,
     });
     this.registry.register(this.wallet);
+    this.paywall = new Paywall({
+      demo,
+      registry: this.registry,
+      wallet: this.wallet,
+      challenges: this.challenges,
+      network: this.network,
+      networkName: this.networkName,
+      asset: this.asset,
+      decimals: this.decimals,
+      priceUsdc: config.PRICE_PER_ITEM_USDC,
+      now,
+    });
   }
 
   hasPreset(presetId: string): boolean {
     return this.presets.has(presetId);
   }
 
-  /** Issues a fresh x402 v2 quote for one preset. */
-  challenge(presetId: string): PaymentRequired {
+  /** Issues a fresh x402 v2 quote for one preset and billing mode. */
+  challenge(presetId: string, billingMode: BillingMode = "token"): PaymentRequired {
     if (!this.hasPreset(presetId)) throw new Error(`Unknown preset ${presetId}`);
-    const resource = this.resourceFor(presetId);
-    const base = this.baseRequirement(presetId);
-    return this.challenges.issue(resource, base, presetId);
+    const resource = this.resourceFor(presetId, billingMode);
+    const base = this.baseRequirement(presetId, billingMode);
+    return this.challenges.issue(resource, base, { kind: "stream", presetId });
   }
 
   /** Pays and opens a metered session after verifying the x402 payment payload. */
-  openPaidStream(presetId: string, paymentHeader: string): StartedStream {
+  async openPaidStream(presetId: string, paymentHeader: string): Promise<StartedStream> {
     const payload = decodePaymentHeader(paymentHeader);
     const nonce = payload.payload.nonce;
     const challenge = this.challenges.get(nonce);
-    if (!challenge || challenge.presetId !== presetId) {
+    if (!challenge || challenge.scope.kind !== "stream" || challenge.scope.presetId !== presetId) {
       throw new SpendControlError("challenge_invalid", "No open quote matches that paymentId.", {
         payer: payload.payload.wallet,
       });
@@ -173,13 +193,18 @@ export class X402StreamService {
     } catch (error) {
       throw this.withPayer(error, payload.payload.wallet);
     }
-    return this.startReserved(presetId, wallet, reservationId);
+    const billingMode: BillingMode =
+      challenge.requirement.extra.billingMode === "second" ? "second" : "token";
+    return this.startReserved(presetId, billingMode, wallet, reservationId);
   }
 
-  /** Trusted demo path. It uses the same wallet limits without an HTTP signature. */
-  openDemoStream(presetId: string): StartedStream | null {
+  /** Trusted dashboard path. It uses the same wallet limits without an HTTP signature. */
+  async openDemoStream(
+    presetId: string,
+    billingMode: BillingMode = "token",
+  ): Promise<StartedStream | null> {
     if (!this.hasPreset(presetId)) return null;
-    const base = this.baseRequirement(presetId);
+    const base = this.baseRequirement(presetId, billingMode);
     const requirement = this.withoutChallenge(base);
     const wallet = this.wallet;
     let reservationId: string;
@@ -188,12 +213,12 @@ export class X402StreamService {
     } catch (error) {
       throw this.withPayer(error, wallet.address);
     }
-    return this.startReserved(presetId, wallet, reservationId);
+    return this.startReserved(presetId, billingMode, wallet, reservationId);
   }
 
   /** Settles a session and confirms delivered spend once. Safe to call repeatedly. */
-  finalize(sessionId: string): ReceiptEvent | null {
-    const receipt = this.demo.settle(sessionId);
+  async finalize(sessionId: string): Promise<ReceiptEvent | null> {
+    const receipt = await this.demo.settle(sessionId);
     if (!receipt) return null;
     const active = this.active.get(sessionId);
     if (!active) return receipt;
@@ -209,6 +234,17 @@ export class X402StreamService {
 
   walletView(): WalletView {
     return toWalletView(this.wallet.summary(), this.decimals);
+  }
+
+  /** Encodes a delivered item. settlementMode marks the close as simulated. */
+  successHeader(payer: string): string {
+    return encodeHeader({
+      success: true,
+      transaction: "",
+      network: this.network,
+      payer,
+      settlementMode: "simulated",
+    });
   }
 
   /** Encodes a failed payment for the PAYMENT-RESPONSE header. */
@@ -233,17 +269,47 @@ export class X402StreamService {
     return error;
   }
 
-  private resourceFor(presetId: string): PaymentResource {
+  private resourceFor(presetId: string, billingMode: BillingMode): PaymentResource {
     const preset = this.presets.get(presetId);
+    const modeQuery = billingMode === "second" ? `&billingMode=second` : "";
+    const metering = billingMode === "second" ? "Per-second" : "Per-token";
     return {
-      url: `/api/x402/stream?presetId=${encodeURIComponent(presetId)}`,
-      description: `Per-token streamed answer: ${preset?.label ?? presetId}`,
+      url: `/api/x402/stream?presetId=${encodeURIComponent(presetId)}${modeQuery}`,
+      description: `${metering} streamed answer: ${preset?.label ?? presetId}`,
       mimeType: "text/event-stream",
     };
   }
 
-  private baseRequirement(presetId: string): PaymentRequirement {
+  private baseRequirement(presetId: string, billingMode: BillingMode): PaymentRequirement {
     const preset = this.presets.get(presetId);
+    const baseExtra = {
+      settlementModel: SETTLEMENT_MODEL,
+      settlement: STREAM_SETTLEMENT,
+      transport: "sse",
+      presetId,
+      billingMode,
+      budgetUsdc: this.budgetUsdc,
+      tokenDecimals: this.decimals,
+      channelAddress: this.demo.channelAddress,
+      commitmentKey: this.demo.commitmentPublicKey,
+    };
+    const extra =
+      billingMode === "second"
+        ? {
+            ...baseExtra,
+            pricePerSecondUnits: this.priceSecondUnits.toString(),
+            pricePerSecondUsdc: this.priceSecondUsdc,
+            maxSeconds: Number(this.budgetUnits / this.priceSecondUnits),
+            totalSeconds: preset?.seconds ?? 0,
+            wordsPerSecond: this.demo.wordsPerSecond,
+          }
+        : {
+            ...baseExtra,
+            pricePerTokenUnits: this.priceUnits.toString(),
+            pricePerTokenUsdc: this.priceUsdc,
+            maxTokens: Number(this.budgetUnits / this.priceUnits),
+            totalTokens: preset?.tokens ?? 0,
+          };
     return {
       scheme: GLASSWING_SCHEME,
       network: this.network,
@@ -251,20 +317,7 @@ export class X402StreamService {
       asset: this.asset,
       payTo: this.demo.merchantAddress,
       maxTimeoutSeconds: CHALLENGE_TIMEOUT_SECONDS,
-      extra: {
-        settlementModel: SETTLEMENT_MODEL,
-        settlement: STREAM_SETTLEMENT,
-        transport: "sse",
-        presetId,
-        pricePerTokenUnits: this.priceUnits.toString(),
-        pricePerTokenUsdc: this.priceUsdc,
-        budgetUsdc: this.budgetUsdc,
-        tokenDecimals: this.decimals,
-        maxTokens: Number(this.budgetUnits / this.priceUnits),
-        totalTokens: preset?.tokens ?? 0,
-        channelAddress: this.demo.channelAddress,
-        commitmentKey: this.demo.commitmentPublicKey,
-      },
+      extra,
     };
   }
 
@@ -272,8 +325,19 @@ export class X402StreamService {
     return { ...requirement, extra: { ...requirement.extra } };
   }
 
-  private startReserved(presetId: string, wallet: AgentWallet, reservationId: string): StartedStream {
-    const challenge = this.demo.startSession(presetId);
+  private async startReserved(
+    presetId: string,
+    billingMode: BillingMode,
+    wallet: AgentWallet,
+    reservationId: string,
+  ): Promise<StartedStream> {
+    let challenge: ChallengeEvent | null;
+    try {
+      challenge = await this.demo.startSession(presetId, billingMode);
+    } catch (error) {
+      wallet.release(reservationId);
+      throw error;
+    }
     if (!challenge) {
       wallet.release(reservationId);
       throw new Error(`Unknown preset ${presetId}`);
@@ -281,17 +345,17 @@ export class X402StreamService {
     this.active.set(challenge.sessionId, { wallet, reservationId });
     return {
       challenge,
-      stream: this.streamFor(challenge.sessionId),
+      stream: this.streamFor(challenge.sessionId, billingMode),
       walletAddress: wallet.address,
       reservationId,
     };
   }
 
-  private streamFor(sessionId: string): MeteredStream {
+  private streamFor(sessionId: string, billingMode: BillingMode): MeteredStream {
     return {
       sessionId,
-      intervalMs: this.demo.tokenIntervalMs,
-      nextToken: () => this.demo.nextToken(sessionId),
+      intervalMs: this.demo.intervalFor(billingMode),
+      nextChunk: () => this.demo.nextChunk(sessionId),
       onClientGone: () => this.demo.walkAway(sessionId),
       settle: () => this.finalize(sessionId),
     };

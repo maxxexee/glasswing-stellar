@@ -6,10 +6,15 @@ import type { PaymentRequired, PaymentRequirement, PaymentResource } from "./typ
 const CHALLENGE_TTL_MS = 5 * 60_000;
 const MAX_OPEN_CHALLENGES = 1_000;
 
+/** A quote is bound to one stream preset or one paywall item. */
+export type ChallengeScope =
+  | { kind: "stream"; presetId: string }
+  | { kind: "item"; itemId: string };
+
 export type ActiveChallenge = {
   paymentRequired: PaymentRequired;
   requirement: PaymentRequirement;
-  presetId: string;
+  scope: ChallengeScope;
   expiresAt: number;
 };
 
@@ -23,8 +28,8 @@ export class ChallengeBook {
     this.newId = options.newId;
   }
 
-  /** Adds a single-use paymentId and expiry to the stream terms. */
-  issue(resource: PaymentResource, base: PaymentRequirement, presetId: string): PaymentRequired {
+  /** Adds a single-use paymentId and expiry to the stream or item terms. */
+  issue(resource: PaymentResource, base: PaymentRequirement, scope: ChallengeScope): PaymentRequired {
     this.prune();
     const nonce = this.newId();
     const expiresAt = this.now() + CHALLENGE_TTL_MS;
@@ -33,7 +38,7 @@ export class ChallengeBook {
       extra: { ...base.extra, paymentId: nonce, expiresAt: String(expiresAt) },
     };
     const paymentRequired = buildPaymentRequired(resource, [requirement], "PAYMENT-SIGNATURE header is required");
-    this.open.set(nonce, { paymentRequired, requirement, presetId, expiresAt });
+    this.open.set(nonce, { paymentRequired, requirement, scope, expiresAt });
     return paymentRequired;
   }
 

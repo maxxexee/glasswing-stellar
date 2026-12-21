@@ -151,22 +151,56 @@ From https://docs.cdp.coinbase.com/x402/core-concepts/cdp-sdk and CDP server sou
 From x402-stream Glasswing copies the UX shape: 402 challenge, live meter, protocol trace,
 walk away mid-answer, receipt, one settlement per session, and honest simulation labels.
 
+## Is this new for Stellar?
+
+Short answer: it is a real twist on a known idea, not a new payment primitive.
+
+Known before Glasswing:
+
+- Streaming money and metered sessions: Superfluid continuous per-second streams and
+  zerohash Streaming Acceptance session authorization, unit price, and session cap.
+- x402 streaming UX and batching: x402-stream on Base and Base Micropayments netting calls
+  every 60 seconds. CDP `batch-settlement` uses off-chain vouchers on EVM only.
+- Payment channels with cumulative off-chain commitments: Stellar MPP channel mode and the
+  upstream one-way-channel contract. `chancmmt` commitment signatures are existing MPP
+  behavior.
+
+Stellar status in the sources checked:
+
+- Official `@x402/stellar` supports the `exact` scheme only: a fixed amount per request.
+- MPP channel mode provides the channel and cumulative commitments, but not a per-token or
+  per-second inference meter, session budget, or x402 spend-control stack.
+
+Glasswing's twist:
+
+- One Stellar MPP channel session billed per delivered token or per metered second.
+- On-chain `max_amount` session budget added to the channel fork, one payee, one token.
+- x402 v2 quote and spend controls on Stellar: wallet reservation, rolling cap, allowlists,
+  and one close.
+- Demo terminal with one proof per token or second, walk away, receipt, and limits view.
+
+We found no existing Stellar project that combines these exact pieces in the sources we
+checked. We do not claim this is the first streaming payment on Stellar or the first
+per-token billing product.
+
 ## What Glasswing implements from the official structure
 
 | Official rule | Glasswing implementation |
 | --- | --- |
-| x402 v2 transport and headers | `server/src/x402/protocol.ts`, `server/src/x402Routes.ts`. `GET /api/x402/stream` returns 402 with base64 `PAYMENT-REQUIRED`; a signed `PAYMENT-SIGNATURE` payment payload opens the stream; failures return base64 `PAYMENT-RESPONSE` with `success: false`. |
+| x402 v2 transport and headers | `server/src/x402/protocol.ts`, `server/src/x402Routes.ts`. `GET /api/x402/item` returns 402 at the fixed item price; `GET /api/x402/stream` returns 402 at the session budget. A signed `PAYMENT-SIGNATURE` payload delivers the item or opens the stream. Failures return base64 `PAYMENT-RESPONSE` with `success: false`; item delivery returns success with `settlementMode: "simulated"`. |
 | Spend controls fields and error codes | `server/src/x402/policy.ts`, `types.ts`, `wallet.ts`. Same cap and allowlist shape and shared error codes. `maxTimeoutSeconds` capped at 3,600. |
 | Rolling cumulative cap | `SpendTracker.spent` sums confirmed ledger entries inside the window. `AgentWallet` defaults to a 24-hour window when one is not set. |
 | Pending operations reserve budget | `SpendTracker.reserve` holds the full session budget before the stream starts. A second session cannot reuse reserved funds. |
-| Prepaid channel deposit counts once | One wallet reservation is held at open and one ledger entry is captured at close for delivered tokens. Per-token vouchers do not add wallet debits. Unused reservation is released. |
+| Prepaid channel deposit counts once | One wallet reservation is held at open and one ledger entry is captured at close for delivered tokens or seconds. Meter vouchers do not add wallet debits. Unused reservation is released. |
 | Durable spend cap | `SpendStore` seam, in-memory default, optional `JsonSpendStore` with atomic file replace via `X402_SPEND_STORE_PATH`. |
 | No starter allowance | `AgentWallet` refuses construction without `maxCumulativeSpend`; `AgentWalletRegistry` refuses any wallet with no owner-saved policy. |
 | Per-payment ceiling | x402 `accepts[].amount` is the full session budget. `maxAmountPerPayment` and the saved per-payment cap must allow it or the open is refused. |
 | Agent cannot raise its own limit | `GET /api/x402/wallet` is read-only. Limits come from gateway configuration set by the operator. |
 | On-chain hard cap | Soroban `max_amount` is fixed at channel open. `settle` and `close` reject commitments above it. One payee and one token are fixed at open. |
 | Approaching-limit callbacks | `AgentWallet` fires thresholds once per crossing at 80% and 95%, matching the CDP default. |
-| Streaming per token | MPP `chancmmt` commitments are signed per token off chain; provider settles once. Streaming is Glasswing's layer, not an official x402 Stellar scheme. |
+| Streaming per token or second | MPP `chancmmt` commitments are signed per token or per metered second off chain; provider settles once. Streaming is Glasswing's layer, not an official x402 Stellar scheme. |
+| Per-second meter | Scripted text is split into 25-word chunks. One chunk and one cumulative commitment arrive per second. Price, interval, and words per second are configurable. Budget cap and settlement match token mode. |
+| Base fixed price paywall | `GET /api/x402/items` lists pre-made items. `GET /api/x402/item` quotes the exact price, checks a signed `glasswing.x402.item.open.v1` proof, charges the wallet once, and delivers the item with a receipt. This is the base x402 loop, not a differentiator. |
 
 ### What is deliberately different or not done
 
@@ -175,8 +209,11 @@ walk away mid-answer, receipt, one settlement per session, and honest simulation
   **not** the official EVM `batch-settlement` contract and **not** the official
   `@x402/stellar` `exact` scheme. A standard x402 Stellar client needs a custom scheme
   registration for it.
-- No successful `PAYMENT-RESPONSE` is sent yet because on-chain close is simulated. The
-  stream receipt still says `SIMULATED CLOSE`. Success header belongs with the real close.
+- Paywall success sets `PAYMENT-RESPONSE` with `settlementMode: "simulated"` because item
+  settlement is simulated. The streaming close calls the channel contract `settle` and
+  settles on chain when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set; the final SSE
+  receipt then reports `mode: "onchain"` with the transaction hash. The paid stream route
+  does not send a success `PAYMENT-RESPONSE` header yet.
 - The rolling 24-hour budget is enforced off chain by the gateway wallet. The contract
   enforces the session `max_amount`, payee, and token. A period-based on-chain Spend
   Permission is future work.

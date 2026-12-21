@@ -17,6 +17,8 @@ await build({
   build: {
     outDir,
     emptyOutDir: true,
+    // Inline the bundled fonts so the single-file preview needs no network.
+    assetsInlineLimit: 1_000_000,
     rollupOptions: { input: join(root, "preview.html") },
   },
 });

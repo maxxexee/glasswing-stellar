@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "./api/client.js";
-import type { ChannelSummary, DemoInfo, Health, WalletLimits } from "./api/types.js";
+import type { ChannelSummary, DemoInfo, Health, PaywallInfo, WalletLimits } from "./api/types.js";
 import { messageOf } from "./lib/errors.js";
 
 /** Health is fetched once per mount, and again on demand. */
@@ -58,7 +58,7 @@ export function useChannels(dependency: string) {
 }
 
 /** Terminal configuration: presets, price, budget, and the honest demo mode flags. */
-export function useDemoInfo() {
+export function useDemoInfo(dependency = "") {
   const [info, setInfo] = useState<DemoInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +77,32 @@ export function useDemoInfo() {
 
   useEffect(() => {
     reload();
-  }, [reload]);
+  }, [reload, dependency]);
+
+  return { info, error, reload };
+}
+
+/** Fixed price item catalog and honest demo flags for the paywall page. */
+export function usePaywallInfo(dependency = "") {
+  const [info, setInfo] = useState<PaywallInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    api
+      .paywall()
+      .then((next) => {
+        setInfo(next);
+        setError(null);
+      })
+      .catch((cause: unknown) => {
+        setInfo(null);
+        setError(messageOf(cause));
+      });
+  }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload, dependency]);
 
   return { info, error, reload };
 }

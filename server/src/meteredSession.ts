@@ -1,6 +1,6 @@
-/** Pure session state machine. One signed cumulative commitment per delivered token. */
+/** Pure session state machine. One signed cumulative commitment per delivered unit. */
 
-import type { Network, SessionOutcome, SessionPhase } from "./types.js";
+import type { BillingMode, Network, SessionOutcome, SessionPhase } from "./types.js";
 
 export type CommitmentRecord = { amountUnits: bigint; signature: string };
 
@@ -18,23 +18,24 @@ export type SessionSnapshot = {
   channelAddress: string;
   network: Network;
   presetId: string;
+  billingMode: BillingMode;
   phase: SessionPhase;
   outcome: SessionOutcome | null;
-  tokensDelivered: number;
-  totalTokens: number;
+  unitsDelivered: number;
+  totalUnits: number;
   committedUnits: bigint;
   budgetUnits: bigint;
-  pricePerTokenUnits: bigint;
+  pricePerUnitUnits: bigint;
   latestCommitment: CommitmentRecord;
   settlement: SessionSettlement | null;
   startedAt: string;
   endedAt: string | null;
 };
 
-export type TokenGrant = {
+export type UnitGrant = {
   index: number;
   text: string;
-  totalTokens: number;
+  totalUnits: number;
   commitment: CommitmentRecord;
   committedUnits: bigint;
   leftUnits: bigint;
@@ -48,9 +49,13 @@ export type SessionOptions = {
   channelAddress: string;
   network: Network;
   presetId: string;
-  tokens: readonly string[];
-  pricePerTokenUnits: bigint;
+  billingMode: BillingMode;
+  /** Token mode: one word per unit. Second mode: one second of text per unit. */
+  units: readonly string[];
+  pricePerUnitUnits: bigint;
   budgetUnits: bigint;
+  /** Channel-wide amount already signed before this session's first unit. */
+  baseUnits?: bigint;
   signer: CommitmentSigner;
   now?: () => Date;
 };
@@ -65,30 +70,35 @@ function cloneSnapshot(snapshot: SessionSnapshot): SessionSnapshot {
 
 export class MeteredSession {
   private current: SessionSnapshot;
-  private readonly tokens: readonly string[];
+  private readonly units: readonly string[];
   private readonly signer: CommitmentSigner;
+  private readonly baseUnits: bigint;
   private readonly now: () => Date;
 
   constructor(options: SessionOptions) {
-    if (options.pricePerTokenUnits <= 0n) throw new RangeError("price per token must be positive");
+    if (options.pricePerUnitUnits <= 0n) throw new RangeError("price per unit must be positive");
     if (options.budgetUnits < 0n) throw new RangeError("session budget must not be negative");
-    if (options.tokens.length === 0) throw new RangeError("scripted output needs at least one token");
-    this.tokens = options.tokens;
+    const baseUnits = options.baseUnits ?? 0n;
+    if (baseUnits < 0n) throw new RangeError("channel base amount must not be negative");
+    if (options.units.length === 0) throw new RangeError("scripted output needs at least one unit");
+    this.units = options.units;
     this.signer = options.signer;
+    this.baseUnits = baseUnits;
     this.now = options.now ?? (() => new Date());
-    const initial = this.signCommitment(0n);
+    const initial = this.signCommitment(baseUnits);
     this.current = {
       id: options.id,
       channelAddress: options.channelAddress,
       network: options.network,
       presetId: options.presetId,
+      billingMode: options.billingMode,
       phase: "streaming",
       outcome: null,
-      tokensDelivered: 0,
-      totalTokens: this.tokens.length,
+      unitsDelivered: 0,
+      totalUnits: this.units.length,
       committedUnits: 0n,
       budgetUnits: options.budgetUnits,
-      pricePerTokenUnits: options.pricePerTokenUnits,
+      pricePerUnitUnits: options.pricePerUnitUnits,
       latestCommitment: initial,
       settlement: null,
       startedAt: this.now().toISOString(),
@@ -96,10 +106,10 @@ export class MeteredSession {
     };
   }
 
-  /** Highest number of tokens the budget can pay for. */
-  get maxTokens(): number {
-    const byBudget = this.current.budgetUnits / this.current.pricePerTokenUnits;
-    if (byBudget >= BigInt(this.current.totalTokens)) return this.current.totalTokens;
+  /** Highest number of units the budget can pay for, capped by the scripted content. */
+  get maxUnits(): number {
+    const byBudget = this.current.budgetUnits / this.current.pricePerUnitUnits;
+    if (byBudget >= BigInt(this.current.totalUnits)) return this.current.totalUnits;
     return Number(byBudget);
   }
 
@@ -108,40 +118,40 @@ export class MeteredSession {
   }
 
   /**
-   * Signs the next cumulative commitment and releases one token.
+   * Signs the next cumulative commitment and releases one unit.
    * Returns null when the stream ended, was walked away, or hit the budget.
    */
-  nextToken(): TokenGrant | null {
+  nextUnit(): UnitGrant | null {
     if (this.current.phase !== "streaming") return null;
-    const index = this.current.tokensDelivered + 1;
-    const text = this.tokens[index - 1];
+    const index = this.current.unitsDelivered + 1;
+    const text = this.units[index - 1];
     if (text === undefined) {
       this.stop("completed");
       return null;
     }
-    const cumulative = BigInt(index) * this.current.pricePerTokenUnits;
+    const cumulative = BigInt(index) * this.current.pricePerUnitUnits;
     if (cumulative > this.current.budgetUnits) {
       this.stop("budget_exhausted");
       return null;
     }
-    const commitment = this.signCommitment(cumulative);
+    const commitment = this.signCommitment(this.baseUnits + cumulative);
     this.current = {
       ...this.current,
-      tokensDelivered: index,
+      unitsDelivered: index,
       committedUnits: cumulative,
       latestCommitment: commitment,
     };
     return {
       index,
       text,
-      totalTokens: this.current.totalTokens,
+      totalUnits: this.current.totalUnits,
       commitment,
       committedUnits: cumulative,
       leftUnits: this.current.budgetUnits - cumulative,
     };
   }
 
-  /** Marks a live stream as stopped by the client. Delivered tokens stay payable. */
+  /** Marks a live stream as stopped by the client. Delivered units stay payable. */
   walkAway(): void {
     if (this.current.phase === "streaming") this.stop("walked_away");
   }

@@ -8,6 +8,10 @@ import { defineConfig } from "vite";
 export default defineConfig({
   base: "/app/",
   plugins: [react()],
+  build: {
+    // Inline the two bundled fonts so there are no extra asset requests.
+    assetsInlineLimit: 1_000_000,
+  },
   server: {
     port: 5173,
     proxy: {

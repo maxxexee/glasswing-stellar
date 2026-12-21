@@ -5,6 +5,7 @@ import {
   fitsBudget,
   formatUnits,
   parseUnits,
+  pricePerItemUnits,
   pricePerTokenUnits,
   tokensFromCommitment,
 } from "./metering.js";
@@ -36,6 +37,11 @@ describe("per-token metering", () => {
 
   it("refuses a zero price", () => {
     expect(() => pricePerTokenUnits("0")).toThrow(RangeError);
+  });
+
+  it("prices a fixed price item in base units", () => {
+    expect(pricePerItemUnits("0.002")).toBe(20_000n);
+    expect(() => pricePerItemUnits("0")).toThrow(RangeError);
   });
 
   it("checks the session budget in base units", () => {

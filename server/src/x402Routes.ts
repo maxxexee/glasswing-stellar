@@ -2,6 +2,8 @@
 
 import type { Express, Request, Response } from "express";
 
+import { parseBillingMode } from "./billingMode.js";
+import { ChannelBusyError } from "./demoService.js";
 import { runMeteredStream } from "./demoStream.js";
 import { sendError } from "./routes.js";
 import {
@@ -31,15 +33,55 @@ function sendPaymentError(res: Response, error: SpendControlError, service: X402
 }
 
 export function registerX402Routes(app: Express, service: X402StreamService): void {
+  app.get("/api/x402/items", (_req: Request, res: Response) => {
+    res.json(service.paywall.info());
+  });
+
+  app.get("/api/x402/item", (req: Request, res: Response) => {
+    const itemId = typeof req.query.itemId === "string" ? req.query.itemId : "";
+    if (!service.paywall.hasItem(itemId)) {
+      sendError(res, 400, "invalid_item", "Pick an item from GET /api/x402/items.");
+      return;
+    }
+    const header = req.header(PAYMENT_SIGNATURE_HEADER);
+    if (!header) {
+      const paymentRequired = service.paywall.challenge(itemId);
+      res.status(402).set(PAYMENT_REQUIRED_HEADER, service.paymentRequiredHeader(paymentRequired)).json({
+        code: "payment_required",
+        message: "Send PAYMENT-SIGNATURE with a signed stellar-channel-open payload for this item.",
+      });
+      return;
+    }
+    try {
+      const purchase = service.paywall.buy(itemId, header);
+      res
+        .status(200)
+        .set(PAYMENT_RESPONSE_HEADER, service.successHeader(purchase.receipt.walletAddress))
+        .set("Content-Type", purchase.item.mimeType)
+        .send(purchase.content);
+    } catch (error) {
+      if (error instanceof SpendControlError) {
+        sendPaymentError(res, error, service);
+        return;
+      }
+      throw error;
+    }
+  });
+
   app.get("/api/x402/stream", async (req: Request, res: Response) => {
     const presetId = presetIdFrom(req);
     if (!service.hasPreset(presetId)) {
       sendError(res, 400, "invalid_preset", "Pick a preset from GET /api/demo.");
       return;
     }
+    const billingMode = parseBillingMode(req.query.billingMode);
+    if (!billingMode) {
+      sendError(res, 400, "invalid_billing_mode", "Use billingMode=token or billingMode=second.");
+      return;
+    }
     const header = req.header(PAYMENT_SIGNATURE_HEADER);
     if (!header) {
-      const paymentRequired = service.challenge(presetId);
+      const paymentRequired = service.challenge(presetId, billingMode);
       res.status(402).set(PAYMENT_REQUIRED_HEADER, service.paymentRequiredHeader(paymentRequired)).json({
         code: "payment_required",
         message: "Send PAYMENT-SIGNATURE with a signed stellar-channel-open payload.",
@@ -47,9 +89,13 @@ export function registerX402Routes(app: Express, service: X402StreamService): vo
       return;
     }
     try {
-      const started = service.openPaidStream(presetId, header);
+      const started = await service.openPaidStream(presetId, header);
       await runMeteredStream(req, res, started.stream, started.challenge);
     } catch (error) {
+      if (error instanceof ChannelBusyError) {
+        sendError(res, 409, "channel_busy", error.message);
+        return;
+      }
       if (error instanceof SpendControlError) {
         sendPaymentError(res, error, service);
         return;

@@ -128,6 +128,8 @@ export type SettlementResponse = {
   transaction: string;
   network: string;
   payer: string;
+  /** Set only on success headers. Simulated means no on-chain close exists yet. */
+  settlementMode?: "simulated" | "onchain";
 };
 
 export type LedgerEntry = {

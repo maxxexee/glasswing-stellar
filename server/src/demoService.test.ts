@@ -4,8 +4,10 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "./app.js";
+import type { ChannelSettler } from "./channelSettle.js";
 import { buildCommitmentXdr, verifyCommitment } from "./commitment.js";
 import { loadConfig } from "./config.js";
+import { ChannelBusyError, DemoGateway } from "./demoService.js";
 import type {
   ChallengeEvent,
   ChannelSummary,
@@ -22,14 +24,19 @@ import type {
 type Harness = { server: Server; base: string };
 type Json = Record<string, unknown>;
 
-async function startHarness(env: Record<string, string> = {}): Promise<Harness> {
+async function startHarness(
+  env: Record<string, string> = {},
+  settler?: ChannelSettler,
+): Promise<Harness> {
   const config = loadConfig({
     DEMO_TOKEN_INTERVAL_MS: "0",
+    DEMO_SECOND_INTERVAL_MS: "0",
     DEMO_BUDGET_USDC: "0.02",
     PRICE_PER_TOKEN_USDC: "0.0001",
     ...env,
   });
-  const app = createApp({ config });
+  const demo = new DemoGateway(config, settler ? { settler } : {});
+  const app = createApp({ config, demo });
   const server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
   });
@@ -109,13 +116,17 @@ describe("demo gateway over HTTP", () => {
     const challenge = events[0] as ChallengeEvent;
     expect(challenge.type).toBe("challenge");
     expect(challenge.protocol).toBe("mpp");
+    expect(challenge.billingMode).toBe("token");
+    if (challenge.billingMode !== "token") throw new Error("expected token challenge");
     expect(challenge.pricePerTokenUsdc).toBe("0.0001");
     expect(challenge.budgetUsdc).toBe("0.02");
 
     const tokens = events.filter((event): event is TokenEvent => event.type === "token");
     const receipt = events.at(-1) as ReceiptEvent;
     expect(receipt.type).toBe("receipt");
+    expect(receipt.receipt.billingMode).toBe("token");
     expect(receipt.receipt.outcome).toBe("completed");
+    if (receipt.receipt.billingMode !== "token") throw new Error("expected token receipt");
     expect(receipt.receipt.tokensDelivered).toBe(tokens.length);
     expect(tokens.map((event) => event.text).join("")).toContain("MPP is a payment protocol");
 
@@ -147,7 +158,9 @@ describe("demo gateway over HTTP", () => {
     const tokens = events.filter((event): event is TokenEvent => event.type === "token");
 
     expect(tokens).toHaveLength(200);
+    expect(receiptEvent.receipt.billingMode).toBe("token");
     expect(receiptEvent.receipt.outcome).toBe("budget_exhausted");
+    if (receiptEvent.receipt.billingMode !== "token") throw new Error("expected token receipt");
     expect(receiptEvent.receipt.tokensDelivered).toBe(200);
     expect(receiptEvent.receipt.committedUsdc).toBe("0.02");
     expect(receiptEvent.receipt.leftUsdc).toBe("0");
@@ -168,7 +181,8 @@ describe("demo gateway over HTTP", () => {
       `${harness.base}/api/channels/${address}/streams?limit=5`,
     );
     expect(streams.body.streams).toHaveLength(5);
-    expect(streams.body.streams[0]?.tokenIndex).toBeGreaterThan(streams.body.streams[1]?.tokenIndex ?? 0);
+    expect(streams.body.streams[0]?.unitIndex).toBeGreaterThan(streams.body.streams[1]?.unitIndex ?? 0);
+    expect(streams.body.streams[0]?.billingMode).toBe("token");
   });
 });
 
@@ -218,6 +232,7 @@ describe("walk away over HTTP", () => {
     const body = (await settled.json()) as { receipt: SessionReceipt };
     expect(body.receipt.outcome).toBe("walked_away");
     expect(body.receipt.phase).toBe("settled");
+    if (body.receipt.billingMode !== "token") throw new Error("expected token receipt");
     expect(body.receipt.tokensDelivered).toBeGreaterThan(0);
     expect(body.receipt.tokensDelivered).toBeLessThan(460);
     expect(Number(body.receipt.committedUsdc)).toBeCloseTo(body.receipt.tokensDelivered * 0.0001, 7);
@@ -231,7 +246,193 @@ describe("walk away over HTTP", () => {
     expect(verifyCommitment(wrongKey, payload, body.receipt.latestCommitment.signature)).toBe(false);
 
     const view = await getJson<ChannelView>(`${harness.base}/api/channels/${channelAddress}`);
-    expect(view.body.tokens).toBe(body.receipt.tokensDelivered);
+    expect(view.body.billingMode).toBe("token");
+    expect(view.body.units).toBe(body.receipt.tokensDelivered);
     expect(view.body.committedUsdc).toBe(body.receipt.committedUsdc);
+  });
+});
+
+describe("per-second stream over HTTP", () => {
+  let harness: Harness;
+
+  beforeAll(async () => {
+    harness = await startHarness({ DEMO_SECOND_INTERVAL_MS: "0" });
+  });
+
+  afterAll(async () => {
+    await stopHarness(harness);
+  });
+
+  it("streams one chunk per second and prices each second", async () => {
+    const response = await fetch(`${harness.base}/api/demo/stream?presetId=explain&billingMode=second`);
+    expect(response.status).toBe(200);
+    const events = parseEvents(await response.text());
+    const challenge = events[0] as ChallengeEvent;
+    expect(challenge.billingMode).toBe("second");
+    if (challenge.billingMode !== "second") throw new Error("expected second challenge");
+    expect(challenge.pricePerSecondUsdc).toBe("0.004");
+    expect(challenge.pricePerSecondUnits).toBe("40000");
+    expect(challenge.totalSeconds).toBe(4);
+    expect(challenge.maxSeconds).toBe(4);
+    expect(challenge.wordsPerSecond).toBe(25);
+
+    const ticks = events.filter((event) => event.type === "tick");
+    expect(ticks).toHaveLength(4);
+    const receipt = events.at(-1) as ReceiptEvent;
+    expect(receipt.receipt.billingMode).toBe("second");
+    expect(receipt.receipt.outcome).toBe("completed");
+    if (receipt.receipt.billingMode !== "second") throw new Error("expected second receipt");
+    expect(receipt.receipt.secondsDelivered).toBe(4);
+    expect(receipt.receipt.committedUsdc).toBe("0.016");
+    expect(receipt.receipt.leftUsdc).toBe("0.004");
+    expect(ticks.map((event) => (event.type === "tick" ? event.text : "")).join("")).toContain(
+      "MPP is a payment protocol",
+    );
+
+    const payload = buildCommitmentXdr({
+      channel: challenge.channelAddress,
+      amount: BigInt(receipt.receipt.latestCommitment.amountUnits),
+      network: "testnet",
+    });
+    expect(verifyCommitment(challenge.commitmentKey, payload, receipt.receipt.latestCommitment.signature)).toBe(true);
+
+    const channel = await getJson<{ channels: ChannelSummary[] }>(`${harness.base}/api/channels`);
+    const view = await getJson<ChannelView>(
+      `${harness.base}/api/channels/${channel.body.channels[0]?.address}`,
+    );
+    expect(view.body.billingMode).toBe("second");
+    expect(view.body.units).toBe(4);
+    expect(view.body.policy.pricePerSecondUsdc).toBe("0.004");
+  });
+
+  it("stops the long answer at the five second budget cap", async () => {
+    const response = await fetch(`${harness.base}/api/demo/stream?presetId=long&billingMode=second`);
+    const events = parseEvents(await response.text());
+    const ticks = events.filter((event) => event.type === "tick");
+    const receipt = events.at(-1) as ReceiptEvent;
+    expect(ticks).toHaveLength(5);
+    expect(receipt.receipt.billingMode).toBe("second");
+    expect(receipt.receipt.outcome).toBe("budget_exhausted");
+    if (receipt.receipt.billingMode !== "second") throw new Error("expected second receipt");
+    expect(receipt.receipt.secondsDelivered).toBe(5);
+    expect(receipt.receipt.committedUsdc).toBe("0.02");
+    expect(receipt.receipt.leftUsdc).toBe("0");
+  });
+
+  it("rejects an unknown billing mode with a JSON error", async () => {
+    const response = await fetch(`${harness.base}/api/demo/stream?presetId=explain&billingMode=minute`);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe("invalid_billing_mode");
+  });
+});
+
+type Claim = { channel: string; amount: bigint; signature: string };
+
+function fakeSettler(withdrawn = 0n) {
+  const claims: Claim[] = [];
+  let failOnce = false;
+  const settler: ChannelSettler = {
+    async claim(input) {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("rpc unavailable");
+      }
+      claims.push(input);
+      return { txHash: "ab".repeat(32) };
+    },
+    withdrawn: async () => withdrawn,
+  };
+  return { settler, claims, failNext: () => { failOnce = true; } };
+}
+
+describe("on-chain settlement over HTTP", () => {
+  it("claims the latest cumulative commitment and returns the tx hash", async () => {
+    const fake = fakeSettler();
+    const harness = await startHarness({}, fake.settler);
+    try {
+      const events = parseEvents(await (await fetch(`${harness.base}/api/demo/stream?presetId=explain`)).text());
+      const first = (events.at(-1) as ReceiptEvent).receipt;
+      expect(first.settlement.mode).toBe("onchain");
+      expect(first.settlement.txHash).toBe("ab".repeat(32));
+      expect(first.settlement.note).toContain("Settled on chain");
+      expect(fake.claims).toHaveLength(1);
+      expect(fake.claims[0]?.channel).toBe(first.channelAddress);
+      expect(fake.claims[0]?.amount).toBe(BigInt(first.latestCommitment.amountUnits));
+      expect(fake.claims[0]?.signature).toBe(first.latestCommitment.signature);
+
+      const repeat = await fetch(`${harness.base}/api/sessions/${first.id}/settle`, { method: "POST" });
+      const repeatBody = (await repeat.json()) as { receipt: SessionReceipt };
+      expect(repeatBody.receipt.settlement.txHash).toBe("ab".repeat(32));
+      expect(fake.claims).toHaveLength(1);
+
+      const more = parseEvents(await (await fetch(`${harness.base}/api/demo/stream?presetId=pricing`)).text());
+      const second = (more.at(-1) as ReceiptEvent).receipt;
+      if (second.billingMode !== "token") throw new Error("expected token receipt");
+      const expected = (fake.claims[0]?.amount ?? 0n) + BigInt(second.tokensDelivered) * 1000n;
+      expect(BigInt(second.latestCommitment.amountUnits)).toBe(expected);
+      expect(fake.claims[1]?.amount).toBe(expected);
+
+      const info = await getJson<DemoInfo>(`${harness.base}/api/demo`);
+      expect(info.body.mode.settlement).toBe("onchain");
+    } finally {
+      await stopHarness(harness);
+    }
+  });
+
+  it("can retry a failed claim and still settles the session once", async () => {
+    const fake = fakeSettler();
+    fake.failNext();
+    const harness = await startHarness({}, fake.settler);
+    try {
+      const events = parseEvents(await (await fetch(`${harness.base}/api/demo/stream?presetId=pricing`)).text());
+      const challenge = events[0] as ChallengeEvent;
+      expect(events.at(-1)?.type).not.toBe("receipt");
+
+      const retry = await fetch(`${harness.base}/api/sessions/${challenge.sessionId}/settle`, {
+        method: "POST",
+      });
+      expect(retry.status).toBe(200);
+      const body = (await retry.json()) as { receipt: SessionReceipt };
+      expect(body.receipt.settlement.mode).toBe("onchain");
+      expect(body.receipt.settlement.txHash).toBe("ab".repeat(32));
+      expect(fake.claims).toHaveLength(1);
+    } finally {
+      await stopHarness(harness);
+    }
+  });
+
+  it("rejects a second live session on the same channel", async () => {
+    const fake = fakeSettler();
+    const config = loadConfig({
+      DEMO_TOKEN_INTERVAL_MS: "0",
+      DEMO_BUDGET_USDC: "0.02",
+      PRICE_PER_TOKEN_USDC: "0.0001",
+    });
+    const demo = new DemoGateway(config, { settler: fake.settler });
+    const first = await demo.startSession("explain");
+    if (!first) throw new Error("expected a session");
+    await expect(demo.startSession("explain")).rejects.toThrow(ChannelBusyError);
+    const receipt = await demo.settle(first.sessionId);
+    expect(receipt?.receipt.settlement.mode).toBe("onchain");
+    expect(await demo.startSession("explain")).not.toBeNull();
+  });
+
+  it("continues cumulative claims from the on-chain withdrawn total after a restart", async () => {
+    const fake = fakeSettler(500000n);
+    const config = loadConfig({
+      DEMO_TOKEN_INTERVAL_MS: "0",
+      DEMO_BUDGET_USDC: "0.02",
+      PRICE_PER_TOKEN_USDC: "0.0001",
+    });
+    const demo = new DemoGateway(config, { settler: fake.settler });
+    const challenge = await demo.startSession("explain");
+    if (!challenge) throw new Error("expected a session");
+    expect(challenge.initialCommitment.amountUnits).toBe("500000");
+    demo.nextChunk(challenge.sessionId);
+    const receipt = await demo.settle(challenge.sessionId);
+    expect(fake.claims[0]?.amount).toBe(501000n);
+    expect(receipt?.receipt.committedUsdc).toBe("0.0001");
+    expect(receipt?.receipt.latestCommitment.amountUnits).toBe("501000");
   });
 });

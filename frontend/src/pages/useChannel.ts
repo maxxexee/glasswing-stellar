@@ -5,7 +5,7 @@ import type { ChannelView, StreamRow } from "../api/types.js";
 import { messageOf } from "../lib/errors.js";
 
 /** Loads one channel and its latest commitment rows together, so the page reads one snapshot. */
-export function useChannel(address: string) {
+export function useChannel(address: string, refreshNonce = 0) {
   const [view, setView] = useState<ChannelView | null>(null);
   const [streams, setStreams] = useState<StreamRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +25,7 @@ export function useChannel(address: string) {
 
   useEffect(() => {
     reload();
-  }, [reload]);
+  }, [reload, refreshNonce]);
 
   return { view, streams, error, loading, reload };
 }

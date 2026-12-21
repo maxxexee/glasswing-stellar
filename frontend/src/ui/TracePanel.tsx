@@ -19,30 +19,35 @@ function TraceRow({ entry }: { entry: TraceEntry }) {
   );
 }
 
-/** Compact protocol trace: challenge, periodic commitment milestones, and the close. */
-export function TracePanel({ trace }: { trace: TraceEntry[] }) {
-  if (trace.length === 0) {
-    return (
-      <section className="card">
-        <div className="card-head">
-          <h2 className="card-title">Protocol trace</h2>
-          <span className="hint">what the gateway signed</span>
-        </div>
-        <p className="muted">
-          No events yet. Run a stream to see the 402 challenge and the signed commitments.
-        </p>
-      </section>
-    );
-  }
+/** Contained payment ledger: request, proof milestones, and close. */
+export function TracePanel({
+  trace,
+  empty = "No activity yet. Start a stream to see the payment request and signed payment proofs.",
+}: {
+  trace: TraceEntry[];
+  empty?: string;
+}) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2 className="card-title">Protocol trace</h2>
-        <span className="hint">what the gateway signed</span>
+        <div>
+          <h2 className="card-title">Payment trace</h2>
+          <span className="hint">Signed by the gateway. Scroll inside the ledger for older rows.</span>
+        </div>
+        <span className="tag">ledger</span>
       </div>
-      <div className="agent-trace trace-scroll">
-        {trace.map((entry) => <TraceRow key={entry.id} entry={entry} />)}
-      </div>
+      {trace.length === 0 ? (
+        <p className="muted trace-empty">{empty}</p>
+      ) : (
+        <div
+          className="agent-trace trace-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label="Payment trace entries"
+        >
+          {trace.map((entry) => <TraceRow key={entry.id} entry={entry} />)}
+        </div>
+      )}
     </section>
   );
 }

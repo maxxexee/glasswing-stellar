@@ -1,25 +1,32 @@
-# Glasswing x402 limits and streaming protocol
+# Glasswing x402 paywall, limits, and streaming protocol
 
-Glasswing adds two layers on top of a Stellar MPP channel:
+Glasswing supports two x402 payment paths on Stellar:
 
-1. **Limits layer:** an agent wallet with a saved rolling budget, per-payment cap, allowlists,
-   and pending reservations, plus an on-chain channel budget.
-2. **Streaming layer:** an x402 v2 quote and signed open proof, then an SSE stream where each
-   token advances a cumulative off-chain commitment and the provider settles once.
+1. **Fixed price item (base x402):** one 402 quote for one item at the exact price, one
+   signed proof, one wallet debit, and one delivery with a success `PAYMENT-RESPONSE`
+   header.
+2. **Metered stream (extension):** one quote for a session budget, then an SSE stream where
+   each delivered token or metered second advances a cumulative off-chain commitment.
+
+Both paths use the same limits layer: an agent wallet with a saved rolling budget,
+per-payment cap, allowlists, and pending reservations, plus the channel policy.
 
 ## Endpoints
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/x402/stream?presetId=...` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED`. With `PAYMENT-SIGNATURE` and a valid proof, opens the SSE stream. |
+| `GET` | `/api/x402/items` | Public list of fixed price items and demo mode flags. |
+| `GET` | `/api/x402/item?itemId=...` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED` at the exact item price. With `PAYMENT-SIGNATURE` and a valid item proof, returns the item with `PAYMENT-RESPONSE`. |
+| `POST` | `/api/demo/item` | Trusted demo path for one paywall item. Body `{ "itemId": "..." }`. Uses the same wallet limits without an HTTP signature. |
+| `GET` | `/api/x402/stream?presetId=...&billingMode=token\|second` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED`. With `PAYMENT-SIGNATURE` and a valid proof, opens the SSE stream. `billingMode` defaults to `token`. |
 | `GET` | `/api/x402/wallet` | Read-only wallet policy, rolling spend, pending holds, and recent ledger rows. |
-| `GET` | `/api/demo/stream?presetId=...` | Trusted demo path. Uses the same wallet limits without an HTTP signature. |
+| `GET` | `/api/demo/stream?presetId=...&billingMode=token\|second` | Trusted demo path. Uses the same wallet limits without an HTTP signature. `billingMode` defaults to `token`. |
 | `GET` | `/api/sessions/:id` | Session view and settlement state. |
-| `POST` | `/api/sessions/:id/settle` | Idempotent settle for delivered tokens. Also called by the client after walk away. |
+| `POST` | `/api/sessions/:id/settle` | Idempotent settle for delivered tokens or seconds. Also called by the client after walk away. |
 
 ## 402 quote
 
-The response header `PAYMENT-REQUIRED` is base64 JSON:
+The response header `PAYMENT-REQUIRED` is base64 JSON (token mode example):
 
 ```json
 {
@@ -43,12 +50,13 @@ The response header `PAYMENT-REQUIRED` is base64 JSON:
         "settlement": "stellar-mpp-channel",
         "transport": "sse",
         "presetId": "explain",
+        "billingMode": "token",
         "pricePerTokenUnits": "1000",
         "pricePerTokenUsdc": "0.0001",
         "budgetUsdc": "0.02",
         "tokenDecimals": 7,
         "maxTokens": 200,
-        "totalTokens": 75,
+        "totalTokens": 81,
         "channelAddress": "C...",
         "commitmentKey": "G...",
         "paymentId": "uuid",
@@ -61,6 +69,55 @@ The response header `PAYMENT-REQUIRED` is base64 JSON:
 
 `amount` is the full session budget. The quote is single-use and expires in 5 minutes.
 Each quote has a unique `paymentId`.
+
+With `&billingMode=second`, `resource.url` includes the mode, the description says
+per-second, and `extra` carries `billingMode: "second"`, `pricePerSecondUnits`,
+`pricePerSecondUsdc`, `maxSeconds`, `totalSeconds`, and `wordsPerSecond` instead of the token
+fields. The session budget and full reservation amount stay the same.
+
+### Fixed price item quote
+
+`GET /api/x402/item?itemId=mpp-flow` returns the same envelope with item terms:
+
+```json
+{
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+    "url": "/api/x402/item?itemId=mpp-flow",
+    "description": "Fixed price item: MPP payment flow diagram",
+    "mimeType": "image/svg+xml"
+  },
+  "accepts": [
+    {
+      "scheme": "glasswing-channel",
+      "network": "stellar:testnet",
+      "amount": "20000",
+      "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "payTo": "G...",
+      "maxTimeoutSeconds": 300,
+      "extra": {
+        "settlementModel": "batch-settlement",
+        "settlement": "stellar-mpp-channel",
+        "delivery": "single",
+        "itemId": "mpp-flow",
+        "itemLabel": "MPP payment flow diagram",
+        "priceUsdc": "0.002",
+        "priceUnits": "20000",
+        "tokenDecimals": 7,
+        "channelAddress": "C...",
+        "commitmentKey": "G...",
+        "paymentId": "uuid",
+        "expiresAt": "epoch-ms"
+      }
+    }
+  ]
+}
+```
+
+Here `amount` is the item price, not a session budget. `extra.delivery` is `"single"`.
+The demo catalog has two pre-made items: `mpp-flow` (`image/svg+xml`) and `x402-headers`
+(`application/json`). Change the price with `PRICE_PER_ITEM_USDC` (default `0.002`).
 
 ## Signed open proof
 
@@ -91,6 +148,7 @@ payTo=...
 amount=...
 channelAddress=...
 commitmentKey=...
+billingMode=token
 pricePerTokenUnits=...
 maxTokens=...
 tokenDecimals=...
@@ -100,28 +158,68 @@ resourceUrl=...
 presetId=...
 ```
 
-Server checks before opening a session:
+In second mode, the message has `billingMode=second`, followed by
+`pricePerSecondUnits=...` and `maxSeconds=...` in place of the two token meter lines.
+
+For a fixed price item, the signature covers the item message instead:
+
+```text
+glasswing.x402.item.open.v1
+network=...
+asset=...
+payTo=...
+amount=...
+channelAddress=...
+commitmentKey=...
+itemId=...
+tokenDecimals=...
+nonce=...
+expiresAt=...
+resourceUrl=...
+```
+
+The payload envelope still uses `stellar-channel-open`.
+
+Server checks before opening a session or delivering an item:
 
 1. Base64 and schema of the payload.
-2. Quote exists, is not expired, is for the requested preset, and matches `accepted`,
-   `resource.url`, and `nonce`.
-3. Ed25519 signature with `wallet` verifies over the canonical message.
+2. Quote exists, is not expired, matches the requested preset or item, and matches
+   `accepted`, `resource.url`, and `nonce`.
+3. Ed25519 signature with `wallet` verifies over the canonical message for that path.
 4. Wallet is registered with an owner-saved policy. Unknown wallets are refused with
    `wallet_not_configured`.
 5. Policy allows the network, asset, and payee; the amount is at or under the per-payment cap;
    `maxTimeoutSeconds` is at or under 3600.
-6. Rolling confirmed spend plus active holds plus this session's full amount fits the saved
-   limit. The full amount is reserved before the stream starts.
+6. Rolling confirmed spend plus active holds plus this payment fits the saved limit. A
+   stream reserves its full session budget before it starts. An item reserves its exact
+   price, then captures that price once for the delivery.
+
+## Item delivery lifecycle
+
+- HTTP 200 with the item `Content-Type` (`image/svg+xml` or `application/json`).
+- Success `PAYMENT-RESPONSE` is base64 JSON with `success: true`, `transaction: ""`,
+  `network`, `payer`, and `settlementMode: "simulated"`. Item settlement is simulated and does
+  not call the channel contract.
+- The exact item price is reserved, captured once, and recorded as one wallet ledger row.
+- The channel activity ledger gets one row with billing mode `item`, unit index 1, and the
+  item id. Item settlement is simulated. Stream close settles on chain when the gateway has a
+  channel and merchant key.
+- Quotes are single-use: a replay returns 400 `challenge_invalid` and no extra debit.
 
 ## Stream lifecycle
 
 - HTTP 200 with `Content-Type: text/event-stream`.
-- First SSE event is `challenge`, then one `token` event per delivered token, each with the
-  new cumulative commitment.
+- First SSE event is `challenge`. In token mode each `token` event carries one token; in
+  second mode each `tick` event carries one 25-word chunk and one metered second. Each event
+  carries the new cumulative commitment.
 - When the session ends, hits the budget, or the client aborts, the server settles with the
   latest commitment and captures delivered spend. The unused reservation is released.
-- The final `receipt` event marks settlement as `simulated` until the contract is deployed.
-- The wallet ledger gets one confirmed entry per settled session, not one per token.
+- The final `receipt` event reports settlement. It carries `mode: "onchain"` and the
+  transaction hash when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set, and
+  `mode: "simulated"` otherwise. Token mode reports `tokensDelivered`; second mode reports
+  `secondsDelivered`.
+- The wallet ledger gets one confirmed entry per settled session, not one per token or
+  second.
 
 ## Spend controls
 
@@ -146,6 +244,7 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 | Code | HTTP status |
 | --- | --- |
 | `payment_proof_invalid`, `challenge_invalid`, `malformed_requirement` | 400 |
+| `invalid_preset`, `invalid_billing_mode`, `invalid_item` | 400 |
 | `per_payment_cap`, `cumulative_cap`, `network_not_allowed`, `asset_not_allowed`, `payee_not_allowed`, `max_timeout_exceeded`, `wallet_not_configured` | 402 |
 | Other spend control errors (`reservation_not_found`, `configuration_invalid`, `ledger_capacity_exceeded`) | 402 when raised before the stream starts; logged and closed if raised mid-stream |
 
@@ -153,10 +252,16 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 
 - Scheme is Glasswing custom (`glasswing-channel`), modeled on `batch-settlement`. It is not
   the official EVM batch contract and not `@x402/stellar` `exact`.
-- Success `PAYMENT-RESPONSE` waits for the real on-chain close.
+- Paywall success sets `PAYMENT-RESPONSE` with `settlementMode: "simulated"`. Item
+  settlement is still simulated. The x402 paid stream reports its close in the final SSE
+  receipt and does not send a success `PAYMENT-RESPONSE` header.
 - Rolling budget is off chain in the gateway. The contract enforces session `max_amount`,
   one payee, and one token.
 - `JsonSpendStore` is single-writer. Multi-process deployments need a shared transactional
   store.
 - Limits are read-only from the API. An operator changes configuration and restarts; an agent
   cannot raise its own limit.
+- Demo defaults: 0.0001 USDC per token, 0.004 USDC per second, 0.002 USDC per item, 0.02
+  USDC session budget. Second mode releases 25 scripted words per 1 second timer tick; a live
+  model would use real generation timing.
+- Fixed price items are pre-made demo content, not live generated media.

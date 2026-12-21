@@ -1,0 +1,384 @@
+/* Demo banner */
+
+.demo-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.demo-banner-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tag.warn {
+  border-color: #fde68a;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+/* Prompt picker */
+
+.preset-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.preset-legend {
+  padding: 0;
+  margin-bottom: 8px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 88px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s var(--ease);
+}
+
+.preset-card:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--line-3);
+}
+
+.preset-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.preset-card:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.preset-label {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.preset-detail {
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.preset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Terminal layout */
+
+.terminal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.terminal-slot {
+  display: flex;
+  min-width: 0;
+}
+
+.terminal-slot > .card {
+  width: 100%;
+  height: 100%;
+}
+
+.terminal-trace {
+  grid-column: 1 / -1;
+}
+
+.terminal-output {
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+.terminal-placeholder {
+  color: var(--dim);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.terminal-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.meter-big {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.meter-big span {
+  font-family: var(--mono);
+  font-size: 34px;
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter-big small {
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Receipt */
+
+.receipt-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.receipt-card .rules dd {
+  max-width: 62%;
+  overflow-wrap: anywhere;
+}
+
+.receipt-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.receipt-footer .hint {
+  flex: 1 1 240px;
+  max-width: 70ch;
+}
+
+.receipt-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.receipt-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.receipt-empty .receipt-note {
+  margin-top: auto;
+}
+
+/* Payment trace ledger */
+
+.trace-empty {
+  padding: 6px 0 2px;
+}
+
+.agent-trace {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-trace::before {
+  content: "";
+  position: absolute;
+  left: 21px;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--line-2);
+}
+
+.trace-scroll {
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 8px;
+  scrollbar-width: thin;
+}
+
+.trace-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  animation: rise 0.22s var(--ease) both;
+}
+
+.trace-line:first-child {
+  padding-top: 4px;
+}
+
+.trace-line:last-child {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.trace-mark {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 22px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.trace-line.ok .trace-mark {
+  border-color: #86efac;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.trace-line.warn .trace-mark {
+  border-color: #fcd34d;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.trace-line.bad .trace-mark {
+  border-color: #fca5a5;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.trace-body {
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.trace-title {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trace-text {
+  margin-top: 2px;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.trace-scroll::-webkit-scrollbar,
+.terminal-output::-webkit-scrollbar {
+  width: 8px;
+}
+
+.trace-scroll::-webkit-scrollbar-thumb,
+.terminal-output::-webkit-scrollbar-thumb {
+  border: 2px solid var(--panel);
+  border-radius: 999px;
+  background: var(--line-2);
+}
+
+@media (max-width: 1080px) {
+  .terminal-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .terminal-trace {
+    grid-column: auto;
+  }
+
+  .preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .preset-grid {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 4px;
+  }
+
+  .preset-card {
+    flex: 0 0 78%;
+    scroll-snap-align: start;
+    min-height: 84px;
+  }
+
+  .receipt-strip {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .terminal-output {
+    min-height: 120px;
+    padding: 14px;
+  }
+}

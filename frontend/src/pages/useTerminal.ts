@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, type Dispatch } from "react
 
 import { api } from "../api/client.js";
 import { openDemoStream } from "../api/stream.js";
+import type { BillingMode } from "../api/types.js";
 import { messageOf } from "../lib/errors.js";
 import { INITIAL_TERMINAL_STATE, terminalReducer, type TerminalAction } from "./terminalState.js";
 
@@ -10,14 +11,14 @@ function useTerminalActions(dispatch: Dispatch<TerminalAction>) {
   const sessionIdRef = useRef<string | null>(null);
 
   const run = useCallback(
-    async (presetId: string) => {
+    async (presetId: string, billingMode: BillingMode) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       sessionIdRef.current = null;
       dispatch({ type: "start", presetId });
       try {
-        for await (const event of openDemoStream(presetId, controller.signal)) {
+        for await (const event of openDemoStream(presetId, billingMode, controller.signal)) {
           if (abortRef.current !== controller) return;
           if (event.type === "challenge") sessionIdRef.current = event.sessionId;
           dispatch({ type: "event", event });

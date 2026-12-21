@@ -3,6 +3,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { z } from "zod";
 
+import type { BillingMode } from "../types.js";
 import {
   GLASSWING_SCHEME,
   SpendControlError,
@@ -54,21 +55,31 @@ const PaymentPayloadSchema = z
   })
   .strict();
 
-export type OpenIntent = {
+type OpenIntentBase = {
   network: string;
   asset: string;
   payTo: string;
   amount: string;
   channelAddress: string;
   commitmentKey: string;
-  pricePerTokenUnits: string;
-  maxTokens: number;
   tokenDecimals: number;
   nonce: string;
   expiresAt: string;
   resourceUrl: string;
   presetId: string;
 };
+
+export type OpenIntent =
+  | (OpenIntentBase & {
+      billingMode: "token";
+      pricePerTokenUnits: string;
+      maxTokens: number;
+    })
+  | (OpenIntentBase & {
+      billingMode: "second";
+      pricePerSecondUnits: string;
+      maxSeconds: number;
+    });
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -128,7 +139,7 @@ export function buildPaymentRequired(
     : { x402Version: X402_VERSION, error, resource, accepts };
 }
 
-function extraString(requirement: PaymentRequirement, key: string): string {
+export function extraString(requirement: PaymentRequirement, key: string): string {
   const value = requirement.extra[key];
   if (typeof value !== "string" || value === "") {
     throw new SpendControlError("malformed_requirement", `Requirement extra.${key} must be a string.`);
@@ -136,7 +147,7 @@ function extraString(requirement: PaymentRequirement, key: string): string {
   return value;
 }
 
-function extraNumber(requirement: PaymentRequirement, key: string): number {
+export function extraNumber(requirement: PaymentRequirement, key: string): number {
   const value = requirement.extra[key];
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new SpendControlError("malformed_requirement", `Requirement extra.${key} must be a number.`);
@@ -144,22 +155,38 @@ function extraNumber(requirement: PaymentRequirement, key: string): number {
   return value;
 }
 
+function billingModeFor(requirement: PaymentRequirement): BillingMode {
+  return requirement.extra.billingMode === "second" ? "second" : "token";
+}
+
 /** Extracts canonical open intent fields from a server-issued requirement. */
 export function openIntentFor(requirement: PaymentRequirement, resourceUrl: string): OpenIntent {
-  return {
+  const base = {
     network: requirement.network,
     asset: requirement.asset,
     payTo: requirement.payTo,
     amount: requirement.amount,
     channelAddress: extraString(requirement, "channelAddress"),
     commitmentKey: extraString(requirement, "commitmentKey"),
-    pricePerTokenUnits: extraString(requirement, "pricePerTokenUnits"),
-    maxTokens: extraNumber(requirement, "maxTokens"),
     tokenDecimals: extraNumber(requirement, "tokenDecimals"),
     nonce: extraString(requirement, "paymentId"),
     expiresAt: extraString(requirement, "expiresAt"),
     resourceUrl,
     presetId: extraString(requirement, "presetId"),
+  };
+  if (billingModeFor(requirement) === "second") {
+    return {
+      ...base,
+      billingMode: "second",
+      pricePerSecondUnits: extraString(requirement, "pricePerSecondUnits"),
+      maxSeconds: extraNumber(requirement, "maxSeconds"),
+    };
+  }
+  return {
+    ...base,
+    billingMode: "token",
+    pricePerTokenUnits: extraString(requirement, "pricePerTokenUnits"),
+    maxTokens: extraNumber(requirement, "maxTokens"),
   };
 }
 
@@ -173,8 +200,13 @@ export function buildOpenIntentMessage(intent: OpenIntent): Buffer {
     `amount=${intent.amount}`,
     `channelAddress=${intent.channelAddress}`,
     `commitmentKey=${intent.commitmentKey}`,
-    `pricePerTokenUnits=${intent.pricePerTokenUnits}`,
-    `maxTokens=${intent.maxTokens}`,
+    `billingMode=${intent.billingMode}`,
+    intent.billingMode === "second"
+      ? `pricePerSecondUnits=${intent.pricePerSecondUnits}`
+      : `pricePerTokenUnits=${intent.pricePerTokenUnits}`,
+    intent.billingMode === "second"
+      ? `maxSeconds=${intent.maxSeconds}`
+      : `maxTokens=${intent.maxTokens}`,
     `tokenDecimals=${intent.tokenDecimals}`,
     `nonce=${intent.nonce}`,
     `expiresAt=${intent.expiresAt}`,

@@ -21,42 +21,55 @@ function PolicyPanel({ view }: { view: ChannelView }) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2 className="card-title">Channel policy</h2>
+        <h2 className="card-title">Channel rules</h2>
         <span className="hint">stored in the contract</span>
       </div>
       <dl className="rules">
         <div><dt>Session budget</dt><dd>{amount(policy.sessionBudgetUsdc)} USDC</dd></div>
         <div><dt>Price per token</dt><dd>{policy.pricePerTokenUsdc} USDC</dd></div>
-        <div><dt>Payee</dt><dd><Address value={policy.payee} head={10} tail={6} /></dd></div>
+        <div><dt>Price per second</dt><dd>{policy.pricePerSecondUsdc} USDC</dd></div>
+        <div><dt>Price per item</dt><dd>{policy.pricePerItemUsdc} USDC</dd></div>
+        <div><dt>Provider</dt><dd><Address value={policy.payee} head={10} tail={6} /></dd></div>
         <div>
-          <dt>Commitment key</dt>
+          <dt>Payment key</dt>
           <dd><code title={policy.commitmentKey}>{shortAddress(policy.commitmentKey, 10, 6)}</code></dd>
         </div>
-        <div><dt>Refund delay</dt><dd>{policy.refundWaitingLedgers} ledgers</dd></div>
+        <div><dt>Refund wait</dt><dd>{policy.refundWaitingLedgers} ledgers</dd></div>
       </dl>
     </section>
   );
+}
+
+function rowUnit(row: StreamRow): string {
+  if (row.billingMode === "second") return `${row.unitIndex}s`;
+  if (row.billingMode === "item") return "item";
+  return `#${row.unitIndex}`;
 }
 
 function StreamTable({ streams }: { streams: StreamRow[] }) {
   if (streams.length === 0) {
     return (
       <p className="muted">
-        No commitments yet. <a className="link" href="#/terminal">Run the live terminal</a> to
-        fill this table.
+        No payments yet. <a className="link" href="#/terminal">Try the live demo</a> to add
+        payment activity.
       </p>
     );
   }
   return (
-    <div className="table-wrap">
+    <div
+      className="table-wrap table-scroll"
+      tabIndex={0}
+      role="region"
+      aria-label="Payment activity table"
+    >
       <table className="table">
         <thead>
-          <tr><th>Token</th><th className="right">Cumulative</th><th>Commitment signature</th><th>Time</th></tr>
+          <tr><th>Unit</th><th className="right">Total paid</th><th>Payment proof</th><th>Time</th></tr>
         </thead>
         <tbody>
           {streams.map((row) => (
             <tr key={row.id}>
-              <td>#{row.tokenIndex}</td>
+              <td title={row.itemId}>{rowUnit(row)}</td>
               <td className="right mono">{amount(row.cumulativeUsdc)} USDC</td>
               <td className="mono" title={row.signature}>{shortAddress(row.signature, 12, 8)}</td>
               <td>{timestamp(row.createdAt)}</td>
@@ -68,7 +81,7 @@ function StreamTable({ streams }: { streams: StreamRow[] }) {
   );
 }
 
-function ChannelHeader({ view, onRefresh }: { view: ChannelView; onRefresh: () => void }) {
+function ChannelHeader({ view }: { view: ChannelView }) {
   return (
     <header className="page-head">
       <div>
@@ -76,30 +89,56 @@ function ChannelHeader({ view, onRefresh }: { view: ChannelView; onRefresh: () =
         <h1>{view.label}</h1>
         <Address value={view.address} href={view.explorerUrl} head={14} tail={8} />
         <p className="hint">
-          Demo channel. Commitments are real ed25519 chancmmt signatures. Close is simulated
-          until the contract is deployed, so there is no explorer link yet.
+          {view.explorerUrl
+            ? `Channel contract on ${view.network}. The gateway signs each payment proof and claims it on chain at close.`
+            : "Simulated channel. No contract is deployed for this gateway, so there is no explorer link yet."}
         </p>
       </div>
       <div className="page-head-actions">
-        <a className="btn primary sm" href="#/terminal">Open terminal</a>
-        <button type="button" className="btn sm" onClick={onRefresh}>Refresh</button>
+        <a className="btn primary sm" href="#/terminal">Try the live demo</a>
       </div>
     </header>
   );
 }
 
+function VaultCard() {
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2 className="card-title">How the vault works</h2>
+        <span className="hint">plain version</span>
+      </div>
+      <ul className="vault-list">
+        <li>
+          <span className="vault-num" aria-hidden="true">1</span>
+          <p>The channel budget is held by the contract, separate from your wallet.</p>
+        </li>
+        <li>
+          <span className="vault-num" aria-hidden="true">2</span>
+          <p>Each stream adds a signed payment proof up to the budget limit.</p>
+        </li>
+        <li>
+          <span className="vault-num" aria-hidden="true">3</span>
+          <p>At close, the provider claims the latest proof on chain and the channel keeps the rest for the next session.</p>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
 function ChannelKpis({ view }: { view: ChannelView }) {
   const used = Math.round(percent(view.committedUsdc, view.budgetUsdc));
+  const status = `${view.status[0]?.toUpperCase() ?? ""}${view.status.slice(1)}`;
   return (
     <div className="grid-3 stagger">
       <Kpi
         label="Session budget"
         value={amount(view.budgetUsdc)}
         unit="USDC"
-        foot={`${view.status} on ${view.network}`}
+        foot={`${status} on ${view.network}`}
       />
       <Kpi
-        label="Committed in latest stream"
+        label="Paid in latest session"
         value={amount(view.committedUsdc)}
         unit="USDC"
         foot={`${used}% of the budget`}
@@ -108,7 +147,7 @@ function ChannelKpis({ view }: { view: ChannelView }) {
         label="Left in budget"
         value={amount(view.leftUsdc)}
         unit="USDC"
-        foot={`${view.tokens} tokens delivered`}
+        foot={`${view.units} ${view.billingMode === "second" ? "seconds" : "tokens"} received`}
       />
     </div>
   );
@@ -116,9 +155,15 @@ function ChannelKpis({ view }: { view: ChannelView }) {
 
 function LoadingPanel() {
   return (
-    <div className="page">
+    <div className="page" aria-busy="true">
       <a className="back" href="#/">&larr; All channels</a>
-      <p className="muted">Reading the channel from the gateway…</p>
+      <div className="skeleton skeleton-line short" aria-hidden="true" />
+      <div className="grid-3" aria-hidden="true">
+        <div className="skeleton skeleton-card" />
+        <div className="skeleton skeleton-card" />
+        <div className="skeleton skeleton-card" />
+      </div>
+      <p className="sr-only" role="status">Loading channel...</p>
     </div>
   );
 }
@@ -127,38 +172,47 @@ function ErrorPanel({ message, onRetry }: { message: string | null; onRetry: () 
   return (
     <div className="page">
       <a className="back" href="#/">&larr; All channels</a>
-      <Notice kind="error" title="This channel could not be read">
+      <Notice kind="error" title="Could not load this channel">
         {message ?? "The gateway returned no channel."}
         <div className="notice-actions">
-          <button type="button" className="btn sm" onClick={onRetry}>Retry</button>
+          <button type="button" className="btn sm" onClick={onRetry}>Try again</button>
         </div>
       </Notice>
     </div>
   );
 }
 
-export function ChannelPage({ address, onMutated }: { address: string; onMutated: () => void }) {
-  const { view, streams, error, loading, reload } = useChannel(address);
-  const refresh = () => {
-    reload();
-    onMutated();
-  };
+export function ChannelPage({
+  address,
+  onMutated,
+  refreshNonce = 0,
+}: {
+  address: string;
+  onMutated: () => void;
+  refreshNonce?: number;
+}) {
+  const { view, streams, error, loading } = useChannel(address, refreshNonce);
   if (loading && !view) return <LoadingPanel />;
-  if (!view) return <ErrorPanel message={error} onRetry={refresh} />;
+  if (!view) return <ErrorPanel message={error} onRetry={onMutated} />;
   return (
-    <div className="page">
-      <ChannelHeader view={view} onRefresh={refresh} />
+    <div className="page" aria-busy={loading}>
+      <ChannelHeader view={view} />
       {error ? <Notice kind="error" title="The last refresh failed">{error}</Notice> : null}
       <ChannelKpis view={view} />
-      <div className="split">
-        <section className="card">
+      <div className="channel-grid">
+        <section className="card activity-card">
           <div className="card-head">
-            <h2 className="card-title">Stream rows</h2>
-            <span className="hint">latest {streams.length} commitments, newest first</span>
+            <h2 className="card-title">Payment activity</h2>
+            <span className="hint">
+              {loading ? "Refreshing..." : `latest ${streams.length} payments, newest first`}
+            </span>
           </div>
           <StreamTable streams={streams} />
         </section>
-        <PolicyPanel view={view} />
+        <div className="column">
+          <PolicyPanel view={view} />
+          <VaultCard />
+        </div>
       </div>
     </div>
   );

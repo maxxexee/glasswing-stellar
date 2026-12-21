@@ -3,6 +3,8 @@ import type {
   ChannelView,
   DemoInfo,
   Health,
+  PaywallInfo,
+  PaywallPurchase,
   SessionReceipt,
   StreamRow,
   WalletLimits,
@@ -36,11 +38,20 @@ export function readError(body: unknown, status: number): { code: string; messag
   return { code: `http_${status}`, message: `The API returned ${status}.` };
 }
 
-async function request<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
+async function request<T>(
+  path: string,
+  method: "GET" | "POST" = "GET",
+  body?: unknown,
+): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const init: RequestInit = { method, signal: controller.signal };
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
   try {
-    const response = await fetch(`${apiBase()}${path}`, { method, signal: controller.signal });
+    const response = await fetch(`${apiBase()}${path}`, init);
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const { code, message } = readError(body, response.status);
@@ -72,6 +83,9 @@ export const api = {
       `/api/channels/${encodeURIComponent(address)}/streams?limit=${limit}`,
     ),
   demo: () => request<DemoInfo>("/api/demo"),
+  paywall: () => request<PaywallInfo>("/api/x402/items"),
+  buyItem: (itemId: string) =>
+    request<{ purchase: PaywallPurchase }>("/api/demo/item", "POST", { itemId }),
   walletLimits: () => request<WalletLimits>("/api/x402/wallet"),
   settleSession: (id: string) =>
     request<{ receipt: SessionReceipt }>(

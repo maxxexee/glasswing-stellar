@@ -1,0 +1,128 @@
+/* Interactive coach-mark walkthrough */
+
+.tour-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.tour-blocker {
+  position: absolute;
+  background: rgba(15, 23, 42, 0.62);
+  pointer-events: auto;
+}
+
+.tour-blocker-full {
+  inset: 0;
+}
+
+.tour-spotlight {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  box-shadow: 0 0 0 4px rgba(59, 91, 253, 0.18), 0 10px 34px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+}
+
+.tour-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, calc(100vw - 24px));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.3);
+  pointer-events: auto;
+}
+
+.tour-card:focus {
+  outline: none;
+}
+
+.tour-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tour-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.tour-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tour-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line-2);
+}
+
+.tour-dot.active {
+  width: 14px;
+  background: var(--accent);
+}
+
+.tour-title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.tour-body {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.tour-nav {
+  display: flex;
+  gap: 6px;
+}
+
+.tour-skip {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.tour-skip:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 500px) {
+  .tour-card {
+    padding: 14px;
+  }
+}

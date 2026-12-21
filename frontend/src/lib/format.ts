@@ -12,6 +12,14 @@ export function shortAddress(address: string, head = 10, tail = 6): string {
   return `${address.slice(0, head)}…${address.slice(-tail)}`;
 }
 
+/** Explorer link for a settlement transaction, or null for a network without one. */
+export function explorerTxUrl(network: string, txHash: string): string | null {
+  if (txHash === "") return null;
+  if (network === "mainnet") return `https://stellar.expert/explorer/public/tx/${txHash}`;
+  if (network === "testnet") return `https://stellar.expert/explorer/testnet/tx/${txHash}`;
+  return null;
+}
+
 export function percent(used: string, total: string): number {
   const u = Number(used);
   const t = Number(total);

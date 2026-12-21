@@ -77,18 +77,38 @@ function findPreset(id: string): PresetText | null {
   return PRESETS.find((preset) => preset.id === id) ?? null;
 }
 
-/** Preset list for the terminal picker, with real token counts. */
-export function listPresets(): DemoPreset[] {
-  return PRESETS.map((preset) => ({
-    id: preset.id,
-    label: preset.label,
-    detail: `${tokenize(preset.text).length} tokens. ${preset.hint}`,
-    tokens: tokenize(preset.text).length,
-  }));
+function secondsFor(tokens: number, wordsPerSecond: number): number {
+  return Math.ceil(tokens / wordsPerSecond);
+}
+
+/** Preset list for the terminal picker, with real token and per-second counts. */
+export function listPresets(wordsPerSecond = 25): DemoPreset[] {
+  return PRESETS.map((preset) => {
+    const tokens = tokenize(preset.text).length;
+    return {
+      id: preset.id,
+      label: preset.label,
+      detail: `${tokens} tokens. ${preset.hint}`,
+      hint: preset.hint,
+      tokens,
+      seconds: secondsFor(tokens, wordsPerSecond),
+    };
+  });
 }
 
 /** Tokenized scripted output for a preset id, or null when the id is unknown. */
 export function tokensForPreset(id: string): string[] | null {
   const preset = findPreset(id);
   return preset ? tokenize(preset.text) : null;
+}
+
+/** Groups tokens into one text chunk per billed second. */
+export function chunksForPreset(id: string, wordsPerSecond: number): string[] | null {
+  const tokens = tokensForPreset(id);
+  if (!tokens) return null;
+  const chunks: string[] = [];
+  for (let index = 0; index < tokens.length; index += wordsPerSecond) {
+    chunks.push(tokens.slice(index, index + wordsPerSecond).join(""));
+  }
+  return chunks;
 }

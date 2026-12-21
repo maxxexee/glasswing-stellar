@@ -1,14 +1,20 @@
 import { ApiError, apiBase, readError } from "./client.js";
-import type { StreamEvent } from "./types.js";
+import type { BillingMode, StreamEvent } from "./types.js";
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-async function openResponse(presetId: string, signal: AbortSignal): Promise<Response | null> {
+async function openResponse(
+  presetId: string,
+  billingMode: BillingMode,
+  signal: AbortSignal,
+): Promise<Response | null> {
   let response: Response;
   try {
-    const url = `${apiBase()}/api/demo/stream?presetId=${encodeURIComponent(presetId)}`;
+    const url =
+      `${apiBase()}/api/demo/stream?presetId=${encodeURIComponent(presetId)}` +
+      `&billingMode=${billingMode}`;
     response = await fetch(url, { signal });
   } catch (error: unknown) {
     if (signal.aborted || isAbortError(error)) return null;
@@ -62,9 +68,10 @@ async function readChunk(
 /** Reads the demo SSE stream as typed events. Aborting ends the generator quietly. */
 export async function* openDemoStream(
   presetId: string,
+  billingMode: BillingMode,
   signal: AbortSignal,
 ): AsyncGenerator<StreamEvent> {
-  const response = await openResponse(presetId, signal);
+  const response = await openResponse(presetId, billingMode, signal);
   if (!response) return;
   const reader = response.body?.getReader();
   if (!reader) throw new ApiError(0, "stream_missing", "The gateway returned no stream body.");

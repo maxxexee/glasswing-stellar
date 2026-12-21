@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 
-import type { DemoGateway } from "./demoService.js";
+import { parseBillingMode } from "./billingMode.js";
+import { ChannelBusyError, type DemoGateway } from "./demoService.js";
 import { runMeteredStream } from "./demoStream.js";
 import { sendError } from "./routes.js";
 import { SpendControlError } from "./x402/types.js";
@@ -29,10 +30,10 @@ function sessionHandler(demo: DemoGateway) {
 }
 
 function settleHandler(service: X402StreamService) {
-  return (req: Request, res: Response): void => {
+  return async (req: Request, res: Response): Promise<void> => {
     const id = idParam(req, res);
     if (id === null) return;
-    const event = service.finalize(id);
+    const event = await service.finalize(id);
     if (!event) {
       sendError(res, 404, "session_not_found", "No session with that id.");
       return;
@@ -47,13 +48,40 @@ export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402St
   });
   app.get("/api/demo/stream", async (req: Request, res: Response) => {
     const presetId = typeof req.query.presetId === "string" ? req.query.presetId : "";
+    const billingMode = parseBillingMode(req.query.billingMode);
+    if (!billingMode) {
+      sendError(res, 400, "invalid_billing_mode", "Use billingMode=token or billingMode=second.");
+      return;
+    }
     try {
-      const started = x402.openDemoStream(presetId);
+      const started = await x402.openDemoStream(presetId, billingMode);
       if (!started) {
         sendError(res, 400, "invalid_preset", "Pick a preset from GET /api/demo.");
         return;
       }
       await runMeteredStream(req, res, started.stream, started.challenge);
+    } catch (error) {
+      if (error instanceof ChannelBusyError) {
+        sendError(res, 409, "channel_busy", error.message);
+        return;
+      }
+      if (error instanceof SpendControlError) {
+        res.status(402).json({ code: error.code, message: error.message, details: error.details });
+        return;
+      }
+      throw error;
+    }
+  });
+  app.post("/api/demo/item", (req: Request, res: Response) => {
+    const body = req.body as { itemId?: unknown } | undefined;
+    const itemId = typeof body?.itemId === "string" ? body.itemId : "";
+    try {
+      const purchase = x402.paywall.buyDemo(itemId);
+      if (!purchase) {
+        sendError(res, 400, "invalid_item", "Pick an item from GET /api/x402/items.");
+        return;
+      }
+      res.json({ purchase });
     } catch (error) {
       if (error instanceof SpendControlError) {
         res.status(402).json({ code: error.code, message: error.message, details: error.details });

@@ -2,6 +2,12 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 
 import {
+  buildItemIntentMessage,
+  itemIntentFor,
+  signItemIntent,
+  verifyItemIntent,
+} from "./itemIntent.js";
+import {
   buildOpenIntentMessage,
   decodePaymentHeader,
   encodeHeader,
@@ -76,5 +82,32 @@ describe("x402 transport helpers", () => {
     expect(verifyOpenIntent(KEY.publicKey(), { ...intent, nonce: "challenge-2" }, signature)).toBe(false);
     expect(verifyOpenIntent(Keypair.random().publicKey(), intent, signature)).toBe(false);
     expect(buildOpenIntentMessage(intent).toString("utf8")).toContain("glasswing.x402.open.v1");
+  });
+
+  it("binds a fixed price item intent to amount, item, and resource", () => {
+    const itemRequirement: PaymentRequirement = {
+      ...REQUIREMENT,
+      amount: "20000",
+      extra: {
+        ...REQUIREMENT.extra,
+        delivery: "single",
+        itemId: "mpp-flow",
+        itemLabel: "MPP payment flow diagram",
+        priceUsdc: "0.002",
+        priceUnits: "20000",
+      },
+    };
+    const resourceUrl = "/api/x402/item?itemId=mpp-flow";
+    const intent = itemIntentFor(itemRequirement, resourceUrl);
+    const signature = signItemIntent(KEY.secret(), intent);
+    expect(verifyItemIntent(KEY.publicKey(), intent, signature)).toBe(true);
+    expect(verifyItemIntent(KEY.publicKey(), { ...intent, amount: "20001" }, signature)).toBe(false);
+    expect(verifyItemIntent(KEY.publicKey(), { ...intent, itemId: "x402-headers" }, signature)).toBe(
+      false,
+    );
+    expect(verifyItemIntent(Keypair.random().publicKey(), intent, signature)).toBe(false);
+    expect(buildItemIntentMessage(intent).toString("utf8")).toContain(
+      "glasswing.x402.item.open.v1",
+    );
   });
 });
