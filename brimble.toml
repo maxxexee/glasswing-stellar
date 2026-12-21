@@ -1,0 +1,15 @@
+#:schema https://brimble.io/schema/brimble.json
+
+[services.glasswing-stellar-api]
+type = "web"
+root = "server"
+
+[services.glasswing-stellar-api.build]
+install = "npm ci"
+command = "npm run build"
+runtime = { node = "22" }
+
+[services.glasswing-stellar-api.deploy]
+start = "npm run start:prod"
+port = 4000
+health = "/api/health"
