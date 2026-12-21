@@ -13,3 +13,11 @@ runtime = { node = "22" }
 start = "npm run start:prod"
 port = 4000
 health = "/api/health"
+
+[services.glasswing-stellar-api.volume]
+path = "/data"
+size = "10gb"
+
+[services.glasswing-stellar-api.env]
+DEMO_STATE_PATH = "/data/demo-state.json"
+X402_SPEND_STORE_PATH = "/data/x402-spend.json"
