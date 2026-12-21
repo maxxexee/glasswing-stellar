@@ -353,8 +353,28 @@ export class DemoGateway implements ChannelQuery {
   async get(address: string): Promise<ChannelView | null> {
     if (address !== this.channelAddress) return null;
     const latest = this.latestSnapshot();
-    const committed = latest?.committedUnits ?? this.channelCommittedUnits;
-    const withdrawn = latest ? (latest.phase === "settled" ? committed : 0n) : this.channelCommittedUnits;
+    const settled = this.latestSettledView();
+    const committed = latest
+      ? latest.committedUnits
+      : settled
+        ? parseUnits(settled.committedUsdc, this.decimals)
+        : 0n;
+    const withdrawn = latest
+      ? latest.phase === "settled"
+        ? committed
+        : 0n
+      : settled
+        ? committed
+        : 0n;
+    const left = this.budgetUnitsValue > committed ? this.budgetUnitsValue - committed : 0n;
+    const billingMode = latest?.billingMode ?? settled?.billingMode ?? "token";
+    const units = latest
+      ? latest.unitsDelivered
+      : settled
+        ? settled.billingMode === "second"
+          ? settled.secondsDelivered
+          : settled.tokensDelivered
+        : 0;
     return {
       address: this.channelAddress,
       label: DEMO_LABEL,
@@ -366,9 +386,9 @@ export class DemoGateway implements ChannelQuery {
       budgetUsdc: this.budgetUsdc,
       committedUsdc: formatUnits(committed, this.decimals),
       withdrawnUsdc: formatUnits(withdrawn, this.decimals),
-      leftUsdc: formatUnits(this.budgetUnitsValue - committed, this.decimals),
-      billingMode: latest?.billingMode ?? "token",
-      units: latest?.unitsDelivered ?? 0,
+      leftUsdc: formatUnits(left, this.decimals),
+      billingMode,
+      units,
       policy: {
         sessionBudgetUsdc: this.budgetUsdc,
         pricePerTokenUsdc: this.priceUsdc,
@@ -458,5 +478,11 @@ export class DemoGateway implements ChannelQuery {
   private latestSnapshot(): SessionSnapshot | null {
     if (this.latestSessionId === null) return null;
     return this.sessions.get(this.latestSessionId)?.engine.snapshot() ?? null;
+  }
+
+  private latestSettledView(): SessionView | null {
+    let latest: SessionView | null = null;
+    for (const view of this.settledViews.values()) latest = view;
+    return latest;
   }
 }
