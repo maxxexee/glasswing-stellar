@@ -65,12 +65,15 @@ export async function runMeteredStream(
     stream.onClientGone();
     settleQuietly();
   };
-  req.on("close", () => {
+  const onDisconnect = (): void => {
     closed = true;
     closeEarly();
-  });
+  };
+  req.on("aborted", onDisconnect);
+  req.on("close", onDisconnect);
+  res.on("close", onDisconnect);
   try {
-    while (!closed) {
+    while (!closed && !res.destroyed) {
       const event = stream.nextChunk();
       if (!event) break;
       writeEvent(res, event);

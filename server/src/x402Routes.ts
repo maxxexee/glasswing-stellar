@@ -111,7 +111,9 @@ export function registerX402Routes(app: Express, service: X402StreamService): vo
       return;
     }
     try {
-      const started = await service.openPaidStream(presetId, header);
+      const started = await service.openPaidStream(presetId, header, {
+        requireHeartbeat: req.query.heartbeat === "1",
+      });
       await runMeteredStream(req, res, started.stream, started.challenge, {
         closeHeader: (receipt) => service.successHeader(started.walletAddress, receipt.receipt.settlement),
       });

@@ -16,6 +16,10 @@ export type SessionEntry = {
   presetId: string;
   billingMode: BillingMode;
   createdAt: string;
+  /** True when the stream must receive heartbeats to stay open. */
+  heartbeatRequired: boolean;
+  /** Epoch milliseconds after which the stream counts as walked away. */
+  heartbeatDeadline: number | null;
 };
 
 export function deriveContract(network: Network): string {

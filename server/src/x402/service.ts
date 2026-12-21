@@ -161,7 +161,11 @@ export class X402StreamService {
   }
 
   /** Pays and opens a metered session after verifying the x402 payment payload. */
-  async openPaidStream(presetId: string, paymentHeader: string): Promise<StartedStream> {
+  async openPaidStream(
+    presetId: string,
+    paymentHeader: string,
+    options: { requireHeartbeat?: boolean } = {},
+  ): Promise<StartedStream> {
     const payload = decodePaymentHeader(paymentHeader);
     const nonce = payload.payload.nonce;
     const challenge = this.challenges.get(nonce);
@@ -202,13 +206,14 @@ export class X402StreamService {
     }
     const billingMode: BillingMode =
       challenge.requirement.extra.billingMode === "second" ? "second" : "token";
-    return this.startReserved(presetId, billingMode, wallet, reservationId);
+    return this.startReserved(presetId, billingMode, wallet, reservationId, options);
   }
 
   /** Trusted dashboard path. It uses the same wallet limits without an HTTP signature. */
   async openDemoStream(
     presetId: string,
     billingMode: BillingMode = "token",
+    options: { requireHeartbeat?: boolean } = {},
   ): Promise<StartedStream | null> {
     if (!this.hasPreset(presetId)) return null;
     const base = this.baseRequirement(presetId, billingMode);
@@ -220,7 +225,7 @@ export class X402StreamService {
     } catch (error) {
       throw this.withPayer(error, wallet.address);
     }
-    return this.startReserved(presetId, billingMode, wallet, reservationId);
+    return this.startReserved(presetId, billingMode, wallet, reservationId, options);
   }
 
   /** Settles a session and confirms delivered spend once. Safe to call repeatedly. */
@@ -337,10 +342,11 @@ export class X402StreamService {
     billingMode: BillingMode,
     wallet: AgentWallet,
     reservationId: string,
+    options: { requireHeartbeat?: boolean } = {},
   ): Promise<StartedStream> {
     let challenge: ChallengeEvent | null;
     try {
-      challenge = await this.demo.startSession(presetId, billingMode);
+      challenge = await this.demo.startSession(presetId, billingMode, options);
     } catch (error) {
       wallet.release(reservationId);
       throw error;

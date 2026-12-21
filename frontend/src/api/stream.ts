@@ -5,6 +5,9 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+/** Heartbeats keep a stream alive when the proxy does not forward client disconnects. */
+const HEARTBEAT_INTERVAL_MS = 300;
+
 async function openResponse(
   presetId: string,
   billingMode: BillingMode,
@@ -14,7 +17,7 @@ async function openResponse(
   try {
     const url =
       `${apiBase()}/api/demo/stream?presetId=${encodeURIComponent(presetId)}` +
-      `&billingMode=${billingMode}`;
+      `&billingMode=${billingMode}&heartbeat=1`;
     response = await fetch(url, { signal });
   } catch (error: unknown) {
     if (signal.aborted || isAbortError(error)) return null;
@@ -77,6 +80,33 @@ export async function* openDemoStream(
   if (!reader) throw new ApiError(0, "stream_missing", "The gateway returned no stream body.");
   const decoder = new TextDecoder();
   let buffer = "";
+  let sessionId: string | null = null;
+  let heartbeatTimer: number | null = null;
+  let completed = false;
+
+  const sendHeartbeat = (): void => {
+    if (sessionId === null) return;
+    void fetch(`${apiBase()}/api/sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
+      method: "POST",
+      keepalive: true,
+    }).catch(() => {});
+  };
+  const settleOnExit = (): void => {
+    if (sessionId === null || completed) return;
+    void fetch(`${apiBase()}/api/sessions/${encodeURIComponent(sessionId)}/settle`, {
+      method: "POST",
+      keepalive: true,
+    }).catch(() => {});
+  };
+  const stopHeartbeat = (): void => {
+    if (heartbeatTimer !== null) {
+      window.clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
+  const onPageHide = (): void => settleOnExit();
+  window.addEventListener("pagehide", onPageHide);
+
   try {
     while (true) {
       const chunk = await readChunk(reader, signal);
@@ -84,9 +114,21 @@ export async function* openDemoStream(
       buffer += decoder.decode(chunk, { stream: true });
       const drained = drainFrames(buffer);
       buffer = drained.rest;
-      for (const event of drained.events) yield event;
+      for (const event of drained.events) {
+        if (event.type === "challenge") {
+          sessionId = event.sessionId;
+          sendHeartbeat();
+          stopHeartbeat();
+          heartbeatTimer = window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+        }
+        if (event.type === "receipt") completed = true;
+        yield event;
+      }
     }
   } finally {
+    stopHeartbeat();
+    window.removeEventListener("pagehide", onPageHide);
+    if (!completed) settleOnExit();
     reader.releaseLock();
   }
 }

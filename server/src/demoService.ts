@@ -80,6 +80,7 @@ export class DemoGateway implements ChannelQuery {
   readonly tokenIntervalMs: number;
   readonly secondIntervalMs: number;
   readonly wordsPerSecond: number;
+  readonly heartbeatTimeoutMs: number;
   private readonly network: Network;
   private readonly decimals: number;
   private readonly priceUsdc: string;
@@ -127,6 +128,7 @@ export class DemoGateway implements ChannelQuery {
     this.tokenIntervalMs = config.DEMO_TOKEN_INTERVAL_MS;
     this.secondIntervalMs = config.DEMO_SECOND_INTERVAL_MS;
     this.wordsPerSecond = config.DEMO_WORDS_PER_SECOND;
+    this.heartbeatTimeoutMs = config.DEMO_HEARTBEAT_TIMEOUT_MS;
     this.channelAddress =
       config.CHANNEL_CONTRACT ?? config.DEMO_CHANNEL_ADDRESS ?? deriveContract(this.network);
     this.owner = config.OWNER_ADDRESS ?? deriveAccount("owner");
@@ -185,6 +187,7 @@ export class DemoGateway implements ChannelQuery {
   async startSession(
     presetId: string,
     billingMode: BillingMode = "token",
+    options: { requireHeartbeat?: boolean } = {},
   ): Promise<ChallengeEvent | null> {
     if (!promptForPreset(presetId)) return null;
     if (this.activeSessionId !== null) throw new ChannelBusyError();
@@ -216,11 +219,14 @@ export class DemoGateway implements ChannelQuery {
       signer,
       now: this.now,
     });
+    const heartbeatRequired = options.requireHeartbeat === true;
     this.sessions.set(id, {
       engine,
       presetId,
       billingMode,
       createdAt: this.now().toISOString(),
+      heartbeatRequired,
+      heartbeatDeadline: heartbeatRequired ? this.now().getTime() + this.heartbeatTimeoutMs : null,
     });
     this.activeSessionId = id;
     this.latestSessionId = id;
@@ -240,6 +246,10 @@ export class DemoGateway implements ChannelQuery {
   nextChunk(sessionId: string): MeteredChunkEvent | null {
     const entry = this.sessions.get(sessionId);
     if (!entry) return null;
+    if (this.heartbeatExpired(entry)) {
+      entry.engine.walkAway();
+      return null;
+    }
     const grant = entry.engine.nextUnit();
     if (!grant) return null;
     this.channelCommittedUnits = grant.commitment.amountUnits;
@@ -251,6 +261,23 @@ export class DemoGateway implements ChannelQuery {
 
   walkAway(sessionId: string): void {
     this.sessions.get(sessionId)?.engine.walkAway();
+  }
+
+  /** Extends a heartbeat-gated stream's deadline. Returns false for unknown or settled sessions. */
+  heartbeat(sessionId: string): boolean {
+    const entry = this.sessions.get(sessionId);
+    if (!entry || !entry.heartbeatRequired) return false;
+    if (entry.engine.snapshot().phase !== "streaming") return false;
+    entry.heartbeatDeadline = this.now().getTime() + this.heartbeatTimeoutMs;
+    return true;
+  }
+
+  private heartbeatExpired(entry: SessionEntry): boolean {
+    return (
+      entry.heartbeatRequired &&
+      entry.heartbeatDeadline !== null &&
+      this.now().getTime() > entry.heartbeatDeadline
+    );
   }
 
   /** Reads the on-chain withdrawn total once so a gateway restart keeps claims cumulative. */

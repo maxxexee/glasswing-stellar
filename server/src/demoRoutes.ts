@@ -56,7 +56,8 @@ export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402St
       return;
     }
     try {
-      const started = await x402.openDemoStream(presetId, billingMode);
+      const requireHeartbeat = req.query.heartbeat === "1";
+      const started = await x402.openDemoStream(presetId, billingMode, { requireHeartbeat });
       if (!started) {
         sendError(res, 400, "invalid_preset", "Pick a preset from GET /api/demo.");
         return;
@@ -105,5 +106,14 @@ export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402St
     }
   });
   app.get("/api/sessions/:id", sessionHandler(demo));
+  app.post("/api/sessions/:id/heartbeat", (req: Request, res: Response) => {
+    const id = idParam(req, res);
+    if (id === null) return;
+    if (!demo.heartbeat(id)) {
+      sendError(res, 404, "session_not_found", "No live heartbeat session with that id.");
+      return;
+    }
+    res.status(204).end();
+  });
   app.post("/api/sessions/:id/settle", settleHandler(x402));
 }

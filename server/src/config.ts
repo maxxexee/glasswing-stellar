@@ -27,6 +27,7 @@ const ConfigSchema = z.object({
   DEMO_TOKEN_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(35),
   DEMO_SECOND_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(1_000),
   DEMO_WORDS_PER_SECOND: z.coerce.number().int().min(1).max(1_000).default(25),
+  DEMO_HEARTBEAT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(1_500),
   MODEL_BASE_URL: z.string().url().optional(),
   MODEL_API_KEY: z.string().min(1).optional(),
   MODEL_NAME: z.string().min(1).default("gpt-4o-mini"),
