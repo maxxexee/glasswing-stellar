@@ -197,13 +197,15 @@ Server checks before opening a session or delivering an item:
 ## Item delivery lifecycle
 
 - HTTP 200 with the item `Content-Type` (`image/svg+xml` or `application/json`).
-- Success `PAYMENT-RESPONSE` is base64 JSON with `success: true`, `transaction: ""`,
-  `network`, `payer`, and `settlementMode: "simulated"`. Item settlement is simulated and does
-  not call the channel contract.
+- Success `PAYMENT-RESPONSE` is base64 JSON with `success: true`, `transaction` (the channel
+  settle transaction hash when on chain, empty when simulated), `network`, `payer`, and
+  `settlementMode` (`onchain` or `simulated`). With a channel and merchant key, the item
+  commitment is cumulative on the channel and is claimed on the channel contract once.
 - The exact item price is reserved, captured once, and recorded as one wallet ledger row.
 - The channel activity ledger gets one row with billing mode `item`, unit index 1, and the
-  item id. Item settlement is simulated. Stream close settles on chain when the gateway has a
-  channel and merchant key.
+  item id. Item and stream close both settle on chain when the gateway has a channel and
+  merchant key. An item purchase returns 409 `channel_busy` while a stream is live, and 502
+  `settlement_failed` with the wallet untouched when the claim fails.
 - Quotes are single-use: a replay returns 400 `challenge_invalid` and no extra debit.
 
 ## Stream lifecycle
@@ -252,9 +254,9 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 
 - Scheme is Glasswing custom (`glasswing-channel`), modeled on `batch-settlement`. It is not
   the official EVM batch contract and not `@x402/stellar` `exact`.
-- Paywall success sets `PAYMENT-RESPONSE` with `settlementMode: "simulated"`. Item
-  settlement is still simulated. The x402 paid stream reports its close in the final SSE
-  receipt and does not send a success `PAYMENT-RESPONSE` header.
+- Paywall success sets `PAYMENT-RESPONSE` with the receipt's `settlementMode` and
+  transaction hash. The x402 paid stream reports its close in the final SSE receipt and does
+  not send a success `PAYMENT-RESPONSE` header.
 - Rolling budget is off chain in the gateway. The contract enforces session `max_amount`,
   one payee, and one token.
 - `JsonSpendStore` is single-writer. Multi-process deployments need a shared transactional

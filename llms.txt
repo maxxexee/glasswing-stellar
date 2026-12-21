@@ -12,7 +12,7 @@ Hacks: Full Orbit (Wild idea).
   `max_amount` session budget. 31 cargo tests pass. Clippy clean. Deployed to testnet at
   CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT (10 USDC deposit, 1 USDC max
   budget).
-- Gateway in `server/`: Express + TypeScript. 67 Vitest tests pass, typecheck clean.
+- Gateway in `server/`: Express + TypeScript. 70 Vitest tests pass, typecheck clean.
   - Paywall: fixed price demo items at 0.002 USDC, 402 quote for the exact price, signed
     item proof (glasswing.x402.item.open.v1), one wallet debit, item delivery with success
     PAYMENT-RESPONSE marked settlementMode simulated.
@@ -31,7 +31,7 @@ Hacks: Full Orbit (Wild idea).
   wallet limits panel, protocol trace, receipt, channel detail. First visit opens an
   interactive 7-step walkthrough that dims the page, spotlights and opens the control to
   click, and supports Skip, Esc, Back, Next, Done. Build passes. Standalone preview
-  `site/dashboard.html` rebuilt (419 KB).
+  `site/dashboard.html` rebuilt (420 KB).
 - Landing and sign-in pages in `site/`: static HTML rewritten for Stellar and MPP.
 
 ## x402 endpoints
@@ -41,7 +41,8 @@ Hacks: Full Orbit (Wild idea).
     GET /api/x402/item?itemId=mpp-flow
       No header: HTTP 402 + base64 PAYMENT-REQUIRED at the exact item price (20000 units).
       With PAYMENT-SIGNATURE: verifies signed item proof, charges the price once, returns
-      item body with success PAYMENT-RESPONSE (settlementMode simulated).
+      item body with success PAYMENT-RESPONSE (settlementMode onchain and the tx hash
+      when the channel settler is configured, simulated otherwise).
     GET /api/x402/stream?presetId=explain&billingMode=token|second
       No header: HTTP 402 + base64 PAYMENT-REQUIRED.
       With PAYMENT-SIGNATURE: verifies signed stellar-channel-open proof, wallet policy,
@@ -55,8 +56,8 @@ Hacks: Full Orbit (Wild idea).
 
 ## What is not done
 
-- Paywall item purchase is still simulated. Its success PAYMENT-RESPONSE is marked
-  settlementMode simulated.
+- Paywall item purchase and stream close are simulated when the gateway has no
+  CHANNEL_CONTRACT or MERCHANT_SECRET_KEY.
 - The x402 paid stream reports its close in the final SSE receipt and sends no success
   PAYMENT-RESPONSE header yet.
 - Demo output is scripted, not a live model. The token source is replaceable. Second mode uses

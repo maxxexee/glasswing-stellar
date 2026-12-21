@@ -6,7 +6,14 @@ import type { Config } from "../config.js";
 import type { DemoGateway } from "../demoService.js";
 import type { MeteredStream } from "../demoStream.js";
 import { parseUnits } from "../metering.js";
-import type { BillingMode, ChallengeEvent, DemoPreset, Network, ReceiptEvent } from "../types.js";
+import type {
+  BillingMode,
+  ChallengeEvent,
+  DemoPreset,
+  Network,
+  ReceiptEvent,
+  SettlementView,
+} from "../types.js";
 import { ChallengeBook } from "./challenges.js";
 import { Paywall } from "./paywall.js";
 import { resolveSpendControls } from "./policy.js";
@@ -236,14 +243,14 @@ export class X402StreamService {
     return toWalletView(this.wallet.summary(), this.decimals);
   }
 
-  /** Encodes a delivered item. settlementMode marks the close as simulated. */
-  successHeader(payer: string): string {
+  /** Encodes a delivered item. Mode and transaction hash come from the item settlement. */
+  successHeader(payer: string, settlement: Pick<SettlementView, "mode" | "txHash">): string {
     return encodeHeader({
       success: true,
-      transaction: "",
+      transaction: settlement.txHash ?? "",
       network: this.network,
       payer,
-      settlementMode: "simulated",
+      settlementMode: settlement.mode,
     });
   }
 

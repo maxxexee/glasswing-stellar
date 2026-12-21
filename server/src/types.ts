@@ -57,7 +57,7 @@ export type PaywallItemInfo = {
 
 export type PaywallInfo = {
   items: PaywallItemInfo[];
-  mode: { content: "pre-made"; settlement: "simulated"; note: string };
+  mode: { content: "pre-made"; settlement: "simulated" | "onchain"; note: string };
 };
 
 export type PaywallReceipt = {

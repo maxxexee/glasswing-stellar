@@ -187,7 +187,7 @@ per-token billing product.
 
 | Official rule | Glasswing implementation |
 | --- | --- |
-| x402 v2 transport and headers | `server/src/x402/protocol.ts`, `server/src/x402Routes.ts`. `GET /api/x402/item` returns 402 at the fixed item price; `GET /api/x402/stream` returns 402 at the session budget. A signed `PAYMENT-SIGNATURE` payload delivers the item or opens the stream. Failures return base64 `PAYMENT-RESPONSE` with `success: false`; item delivery returns success with `settlementMode: "simulated"`. |
+| x402 v2 transport and headers | `server/src/x402/protocol.ts`, `server/src/x402Routes.ts`. `GET /api/x402/item` returns 402 at the fixed item price; `GET /api/x402/stream` returns 402 at the session budget. A signed `PAYMENT-SIGNATURE` payload delivers the item or opens the stream. Failures return base64 `PAYMENT-RESPONSE` with `success: false`; item delivery returns success with the receipt's `settlementMode` and transaction hash. |
 | Spend controls fields and error codes | `server/src/x402/policy.ts`, `types.ts`, `wallet.ts`. Same cap and allowlist shape and shared error codes. `maxTimeoutSeconds` capped at 3,600. |
 | Rolling cumulative cap | `SpendTracker.spent` sums confirmed ledger entries inside the window. `AgentWallet` defaults to a 24-hour window when one is not set. |
 | Pending operations reserve budget | `SpendTracker.reserve` holds the full session budget before the stream starts. A second session cannot reuse reserved funds. |
@@ -209,11 +209,11 @@ per-token billing product.
   **not** the official EVM `batch-settlement` contract and **not** the official
   `@x402/stellar` `exact` scheme. A standard x402 Stellar client needs a custom scheme
   registration for it.
-- Paywall success sets `PAYMENT-RESPONSE` with `settlementMode: "simulated"` because item
-  settlement is simulated. The streaming close calls the channel contract `settle` and
-  settles on chain when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set; the final SSE
-  receipt then reports `mode: "onchain"` with the transaction hash. The paid stream route
-  does not send a success `PAYMENT-RESPONSE` header yet.
+- The streaming close and the paywall item purchase call the channel contract `settle` and
+  settle on chain when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. The paywall
+  `PAYMENT-RESPONSE` then reports `settlementMode: "onchain"` and the transaction hash; the
+  final SSE receipt does the same. The paid stream route does not send a success
+  `PAYMENT-RESPONSE` header yet.
 - The rolling 24-hour budget is enforced off chain by the gateway wallet. The contract
   enforces the session `max_amount`, payee, and token. A period-based on-chain Spend
   Permission is future work.

@@ -6,7 +6,7 @@ import type { MeteredSession } from "./meteredSession.js";
 import type { BillingMode, Network } from "./types.js";
 
 export const SIMULATED_NOTE =
-  "Simulated close. No channel contract is deployed yet. This receipt is not an on-chain transaction.";
+  "Simulated close. No on-chain settlement was made. This receipt is not an on-chain transaction.";
 
 export const ONCHAIN_NOTE =
   "Settled on chain. The channel contract paid the merchant the delivered amount.";

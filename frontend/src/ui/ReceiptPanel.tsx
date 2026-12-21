@@ -1,31 +1,12 @@
 import type { BillingMode, SessionOutcome, SessionReceipt } from "../api/types.js";
-import { amount, explorerTxUrl, shortAddress } from "../lib/format.js";
+import { amount, shortAddress } from "../lib/format.js";
+import { PayoutValue } from "./PayoutValue.js";
 
 const OUTCOME_LABEL: Record<SessionOutcome, string> = {
   completed: "Answer complete",
   walked_away: "Walked away mid-answer",
   budget_exhausted: "Budget limit reached",
 };
-
-function PayoutValue({ receipt }: { receipt: SessionReceipt }) {
-  if (receipt.settlement.mode === "simulated") return <>Simulated close</>;
-  const txHash = receipt.settlement.txHash;
-  if (!txHash) return <>On chain</>;
-  const url = explorerTxUrl(receipt.network, txHash);
-  const code = <code title={txHash}>{shortAddress(txHash, 8, 8)}</code>;
-  return (
-    <>
-      On chain ·{" "}
-      {url ? (
-        <a className="link" href={url} target="_blank" rel="noreferrer">
-          {code}
-        </a>
-      ) : (
-        code
-      )}
-    </>
-  );
-}
 
 /** The close receipt: units received, amount owed, latest proof, and payout mode. */
 export function ReceiptPanel({ receipt }: { receipt: SessionReceipt }) {
@@ -67,7 +48,7 @@ export function ReceiptPanel({ receipt }: { receipt: SessionReceipt }) {
         <div><dt>Proof amount</dt><dd>{receipt.latestCommitment.amountUnits} base units</dd></div>
         <div>
           <dt>Payout</dt>
-          <dd><PayoutValue receipt={receipt} /></dd>
+          <dd><PayoutValue settlement={receipt.settlement} network={receipt.network} /></dd>
         </div>
       </dl>
       <div className="receipt-footer">

@@ -1,6 +1,11 @@
 import type { PaywallPurchase, PaywallReceipt } from "../api/types.js";
 import { amount, shortAddress } from "../lib/format.js";
 import type { TraceEntry } from "../pages/terminalState.js";
+import { PayoutValue } from "./PayoutValue.js";
+
+function closeLabel(receipt: PaywallReceipt): string {
+  return receipt.settlement.mode === "simulated" ? "simulated close" : "settled on chain";
+}
 
 /** Payment trace for one fixed price purchase: quote, signed proof, delivery. */
 export function purchaseTrace(purchase: PaywallPurchase): TraceEntry[] {
@@ -24,7 +29,7 @@ export function purchaseTrace(purchase: PaywallPurchase): TraceEntry[] {
       id: 3,
       mark: "PAID",
       title: "Item delivered",
-      detail: `${receipt.priceUsdc} USDC paid · simulated close`,
+      detail: `${receipt.priceUsdc} USDC paid · ${closeLabel(receipt)}`,
       tone: "ok",
     },
   ];
@@ -69,10 +74,6 @@ export function ItemPreview({ purchase }: { purchase: PaywallPurchase | null }) 
   );
 }
 
-function payoutLabel(receipt: PaywallReceipt): string {
-  return receipt.settlement.mode === "simulated" ? "Simulated" : "On chain";
-}
-
 export function ItemReceiptPanel({ receipt }: { receipt: PaywallReceipt }) {
   return (
     <section className="card receipt-card">
@@ -84,7 +85,10 @@ export function ItemReceiptPanel({ receipt }: { receipt: PaywallReceipt }) {
         <div><dt>Paid</dt><dd>{amount(receipt.priceUsdc)} USDC</dd></div>
         <div><dt>Deliveries</dt><dd>1</dd></div>
         <div><dt>Price per item</dt><dd>{receipt.priceUsdc} USDC</dd></div>
-        <div><dt>Payout</dt><dd>{payoutLabel(receipt)}</dd></div>
+        <div>
+          <dt>Payout</dt>
+          <dd><PayoutValue settlement={receipt.settlement} network={receipt.network} /></dd>
+        </div>
       </div>
       <dl className="rules">
         <div><dt>Item</dt><dd>{receipt.itemLabel}</dd></div>
@@ -127,7 +131,7 @@ export function ItemReceiptPlaceholder() {
         <div><dt>Deliveries</dt><dd>-</dd></div>
         <div><dt>Payout</dt><dd>-</dd></div>
       </dl>
-      <p className="hint receipt-note">No wallet needed. Payout is simulated until deploy.</p>
+      <p className="hint receipt-note">No wallet needed. Payout mode appears on the receipt.</p>
     </section>
   );
 }

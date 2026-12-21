@@ -23,10 +23,10 @@ It also fits the Medium prompt "Agent wallet with real limits".
 
 | Criterion | Points | What we claim | Where a judge can confirm it | Status |
 | --- | --- | --- | --- | --- |
-| Working product | 30 | The base x402 paywall sells a fixed price item with one 402 quote, signed proof, delivery, receipt, and `PAYMENT-RESPONSE`. The metered terminal streams an answer per token or per second, signs one Stellar commitment per unit, stops at a budget cap, lets the user walk away mid-answer, shows a receipt, and shows the agent wallet's saved limits. A first-visit interactive walkthrough spotlights each control with a dimmed page and a Skip option. | `npm test` in `server/` has 67 tests covering SSE, per-token and per-second billing, budget caps, walk away, item quotes and delivery, 402 headers, payment proof checks, wallet reservations, rolling window, allowlists, saved-limit refusal, and on-chain settlement over HTTP. `npm run dev` in `frontend/` opens the dashboard. | Works locally and on testnet. The streaming close settles on chain. Paywall item purchase is still simulated. |
+| Working product | 30 | The base x402 paywall sells a fixed price item with one 402 quote, signed proof, delivery, receipt, and `PAYMENT-RESPONSE`. The metered terminal streams an answer per token or per second, signs one Stellar commitment per unit, stops at a budget cap, lets the user walk away mid-answer, shows a receipt, and shows the agent wallet's saved limits. A first-visit interactive walkthrough spotlights each control with a dimmed page and a Skip option. | `npm test` in `server/` has 70 tests covering SSE, per-token and per-second billing, budget caps, walk away, item quotes and delivery, 402 headers, payment proof checks, wallet reservations, rolling window, allowlists, saved-limit refusal, and on-chain settlement over HTTP. `npm run dev` in `frontend/` opens the dashboard. | Works locally and on testnet. Streaming close and paywall item purchase settle on chain when configured. |
 | Innovation | 25 | Per-token or per-second streaming over MPP channel commitments with an on-chain session budget and an x402 limits layer based on official Coinbase CDP and Base structures. The fixed price paywall is the base x402 path, not claimed as new. | `contracts/glasswing-channel` adds `max_amount` to the upstream one-way channel. `server/src/x402/` implements spend controls, reservations, and x402 v2. `docs/X402-LIMITS.md` documents both flows. `docs/BASE-RESEARCH.md` covers prior art and the Stellar twist. | Contract tested and deployed to testnet at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`. Gateway settles stream closes on chain. |
 | Market fit | 25 | For AI agent operators and x402 merchants. Fixed price items cover one-shot items, while per-token and per-second metering cover longer work, with saved rolling wallet budget, one payee, and owner reclaim of unspent budget. | Dashboard Pay once and stream pages, Agent wallet limits panel, channel policy panel, budget cap preset, and `docs/BASE-RESEARCH.md` source mapping. | Needs a real provider adapter after the hackathon. |
-| Code quality | 20 | Pure core, thin HTTP shell, typed boundaries, official error codes, durable ledger seam, honest limits. | 31 Rust tests, clippy clean, 67 Vitest tests, frontend build, slop check, `llms.txt`, `docs/BASE-RESEARCH.md`, `docs/X402-LIMITS.md`. | Verified locally and with testnet settles. See limits below. |
+| Code quality | 20 | Pure core, thin HTTP shell, typed boundaries, official error codes, durable ledger seam, honest limits. | 31 Rust tests, clippy clean, 70 Vitest tests, frontend build, slop check, `llms.txt`, `docs/BASE-RESEARCH.md`, `docs/X402-LIMITS.md`. | Verified locally and with testnet settles. See limits below. |
 
 ## AI screening checklist (DoraHacks build review)
 
@@ -37,8 +37,8 @@ judges. Keep the submission easy to verify:
 - `llms.txt` gives the reviewer a short factual index of the repo.
 - Exact run commands, no wallet needed for the demo, no API keys needed.
 - Rubric table maps each criterion to a file and a test.
-- Limits section names scripted output, per-second demo timing, unaudited contract,
-  simulated paywall item purchase, custom x402 scheme, and off-chain rolling budget. Judges
+- Limits section names scripted output, per-second demo timing, unaudited contract, custom
+  x402 scheme, off-chain rolling budget, and simulated closes without a merchant key. Judges
   cannot confirm what is hidden. Honest limits score better than a failed check.
 - No copied Cardano code, no unrelated chains, no inflated metrics.
 
@@ -49,7 +49,8 @@ judges. Keep the submission easy to verify:
    http://127.0.0.1:5173/app/#/paywall
 3. Press Pay once on the SVG diagram or the JSON reference. The trace shows 402, SIGN, and
    PAID. The item appears with a receipt, the wallet ledger gains 0.002 USDC, and the channel
-   activity lists an item row.
+   activity lists an item row. With `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` set, the
+   receipt shows On chain and a transaction link; without them it shows Simulated close.
 4. Open http://127.0.0.1:5173/app/#/terminal. On first visit, the 7-step interactive
    walkthrough dims the page, spotlights each control, and lets the user click the
    highlighted control. Skip tour, Esc, Back, Next, and Done work. "How it works" reopens it.
@@ -74,7 +75,7 @@ judges. Keep the submission easy to verify:
    `curl http://127.0.0.1:4000/api/x402/wallet` shows the saved policy and ledger.
 10. Open the channel page to see second, token, and item rows, all prices, and the channel
     policy.
-11. Optional: `cargo test` (31 tests) and `cd server && npm test` (67 tests).
+11. Optional: `cargo test` (31 tests) and `cd server && npm test` (70 tests).
 
 ## Proof table
 
@@ -88,12 +89,13 @@ Fill each row when the step is done. Empty rows stay empty in the submission unt
 | Settle transaction, session 1 | 81 tokens, 0.0081 USDC paid, cumulative 81000: https://stellar.expert/explorer/testnet/tx/78009df1ae39fc529d7e970fb42514314b0a27c2900f59b06ba25f80643dc29a (ledger 6363099) |
 | Settle transaction, session 2 | 79 tokens, 0.0079 USDC paid, cumulative 160000: https://stellar.expert/explorer/testnet/tx/470f2150426ac0b691b5e0adfebed5f009ef499b7d691710ca98c3cc9baa325c (ledger 6363113) |
 | Settle transaction, after restart | 81 tokens, 0.0081 USDC paid, cumulative 241000, shows the on-chain withdrawn sync: https://stellar.expert/explorer/testnet/tx/6a07fbec105127fe11e055c6cf4f318421e2021d2c591a0db21f8ab2eb0e8d1a (ledger 6366190) |
+| Settle transaction, paywall item | x402 header reference item, 0.002 USDC paid, cumulative 261000: https://stellar.expert/explorer/testnet/tx/878e9614a8a5ba38d5034f6d885805ff2be240ecf277b603c962ecdbae479ac5 (ledger 6366775) |
 | Deployment close test | one real close before gateway wiring, on a separate temp channel that is now closed: https://stellar.expert/explorer/testnet/tx/3ed867fcee2ab9e6e9a514f7ab04cfe4d0b91709d2b63f71bd00e3c41fa5768a (ledger 6362644) |
-| Gateway tests | 67 passed locally (Vitest), typecheck clean |
+| Gateway tests | 70 passed locally (Vitest), typecheck clean |
 | Contract tests | 31 passed locally (cargo test) |
 | Clippy | clean (`cargo clippy --all-targets -- -D warnings`) |
 | Frontend build | passes (`npm run build`) |
-| Standalone preview | rebuilt (`site/dashboard.html`, 419 KB; self-hosted fonts, mock data labelled Preview mode, Pay once page, per-token and per-second modes, interactive 7-step walkthrough) |
+| Standalone preview | rebuilt (`site/dashboard.html`, 420 KB; self-hosted fonts, mock data labelled Preview mode, Pay once page, per-token and per-second modes, interactive 7-step walkthrough) |
 | Public demo URL | not published yet |
 | Demo video | not recorded yet |
 
@@ -118,9 +120,9 @@ It is a real twist on known ideas, not a new payment primitive. Sources are in
 ## Known limits (keep these in the BUIDL page)
 
 - The channel contract is unaudited and derived from an unaudited upstream contract.
-- The streaming close settles on chain on testnet when the gateway has `CHANNEL_CONTRACT`
-  and `MERCHANT_SECRET_KEY`. A local run without `.env` shows SIMULATED CLOSE. The paywall
-  item purchase is still simulated.
+- The streaming close and the paywall item purchase settle on chain on testnet when the
+  gateway has `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY`. A local run without `.env` shows
+  SIMULATED CLOSE.
 - Demo output comes from a scripted source. It is not live LLM inference. Second mode
   releases 25 scripted words per 1 second timer tick; real model timing will differ.
 - The gateway keeps sessions and stream rows in memory. A restart clears them. The wallet
@@ -133,8 +135,8 @@ It is a real twist on known ideas, not a new payment primitive. Sources are in
   `exact`.
 - The rolling 24 hour wallet limit is enforced off chain by the gateway. On-chain period
   spend permissions are future work.
-- Paywall success sets `PAYMENT-RESPONSE` with `settlementMode: "simulated"` because item
-  settlement is simulated. The stream close is reported in the final SSE receipt with
+- Paywall success sets `PAYMENT-RESPONSE` with the receipt's `settlementMode` and the
+  transaction hash when on chain. The stream close is reported in the final SSE receipt with
   `mode: "onchain"` and the transaction hash when configured. The paid stream route does not
   send a success `PAYMENT-RESPONSE` header yet.
 - The demo agent wallet is configured and held by the server operator.

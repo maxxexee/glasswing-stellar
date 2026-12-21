@@ -20,7 +20,7 @@ Working now, verified on 2026-12-21:
   `max_amount` session budget. `cargo test`: 31 passed. Clippy clean. Deployed to testnet at
   `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT` (10 USDC deposit, 1 USDC
   session budget). The contract is unaudited.
-- `server/`: Express gateway with three layers (`npm test`: 67 passed; `npm run typecheck`
+- `server/`: Express gateway with three layers (`npm test`: 70 passed; `npm run typecheck`
   clean):
   - **Paywall layer:** lists fixed price items at 0.002 USDC and serves the base x402 flow:
     402 quote for the exact price, signed item proof, one wallet debit, item delivery, and a
@@ -41,14 +41,16 @@ Working now, verified on 2026-12-21:
   payment activity. Uses bundled fonts, plain labels, an interactive 7-step walkthrough
   (dimmed backdrop, spotlight on the control, Skip, Esc, Back and Next), keyboard focus, a
   skip link, mobile layout, loading states, and retry actions. `npm run build` passes.
-  Standalone preview `site/dashboard.html` is rebuilt (419 KB) and marks itself "Preview
+  Standalone preview `site/dashboard.html` is rebuilt (420 KB) and marks itself "Preview
   mode".
 - `site/`: landing and sign-in pages rewritten for Stellar and MPP. No Cardano code.
 
 Not done yet:
 
-- Paywall item purchase still settles as simulated. Its success `PAYMENT-RESPONSE` carries
-  `settlementMode: "simulated"`. Only the streaming close is on chain today.
+- The paywall item purchase settles on chain through the same channel when
+  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Its success `PAYMENT-RESPONSE` carries
+  `settlementMode: "onchain"` and the transaction hash. Without those variables it is
+  simulated.
 - The x402 paid stream reports its close in the final SSE receipt. It does not send a
   success `PAYMENT-RESPONSE` header yet.
 - Demo output is scripted, not live LLM inference. Second mode uses a 1 second timer and
@@ -211,9 +213,9 @@ settlement per session, and honest simulation labels. Details and source links:
   contract enforces the total budget, one payee, and the owner refund path.
 - Rolling 24 hour wallet limits live off chain in the gateway today. Period-based on-chain
   spend permissions are future work.
-- The streaming close is on chain on testnet when `CHANNEL_CONTRACT` and
-  `MERCHANT_SECRET_KEY` are set. The paywall item purchase is still simulated. A gateway
-  without those variables marks the close `SIMULATED CLOSE`.
+- The streaming close and the paywall item purchase are on chain on testnet when
+  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. A gateway without those variables
+  marks both closes `SIMULATED CLOSE`.
 - Demo tokens come from a scripted source in `server/src/scriptedSource.ts`.
 - The x402 scheme is custom to Glasswing. A standard x402 Stellar client needs custom scheme
   registration.

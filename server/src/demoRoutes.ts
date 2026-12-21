@@ -3,6 +3,7 @@ import type { Express, Request, Response } from "express";
 import { parseBillingMode } from "./billingMode.js";
 import { ChannelBusyError, type DemoGateway } from "./demoService.js";
 import { runMeteredStream } from "./demoStream.js";
+import { SettlementFailedError } from "./itemSale.js";
 import { sendError } from "./routes.js";
 import { SpendControlError } from "./x402/types.js";
 import type { X402StreamService } from "./x402/service.js";
@@ -72,17 +73,25 @@ export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402St
       throw error;
     }
   });
-  app.post("/api/demo/item", (req: Request, res: Response) => {
+  app.post("/api/demo/item", async (req: Request, res: Response) => {
     const body = req.body as { itemId?: unknown } | undefined;
     const itemId = typeof body?.itemId === "string" ? body.itemId : "";
     try {
-      const purchase = x402.paywall.buyDemo(itemId);
+      const purchase = await x402.paywall.buyDemo(itemId);
       if (!purchase) {
         sendError(res, 400, "invalid_item", "Pick an item from GET /api/x402/items.");
         return;
       }
       res.json({ purchase });
     } catch (error) {
+      if (error instanceof ChannelBusyError) {
+        sendError(res, 409, "channel_busy", error.message);
+        return;
+      }
+      if (error instanceof SettlementFailedError) {
+        sendError(res, 502, "settlement_failed", error.message);
+        return;
+      }
       if (error instanceof SpendControlError) {
         res.status(402).json({ code: error.code, message: error.message, details: error.details });
         return;

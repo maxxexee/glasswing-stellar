@@ -44,7 +44,7 @@ const FLOW_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420"
 <text x="36" y="316" font-size="12">The client pays one price for one delivery. A metered stream uses the</text>
 <text x="36" y="334" font-size="12">same 402 flow, then signs one proof per token or per second.</text>
 <text x="36" y="388" font-size="10.5" fill="#98a1af">Glasswing demo item. Pre-made SVG, one delivery.
-Simulated close.</text>
+Paid through the gateway channel.</text>
 </g>
 </svg>
 `;
@@ -69,7 +69,7 @@ const HEADERS_JSON = JSON.stringify(
         purpose: "Base64 JSON settlement result sent with the delivery.",
       },
     ],
-    note: "Demo reference file. Pre-made. Settlement is simulated until the channel contract deploys.",
+    note: "Demo reference file. Pre-made. Settlement runs on the gateway channel when a settler is configured.",
   },
   null,
   2,

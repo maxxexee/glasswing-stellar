@@ -13,6 +13,8 @@ import {
   explorerContractUrl,
   type SessionEntry,
 } from "./demoSupport.js";
+import { ActivityLog } from "./activityLog.js";
+import { settleItemSale, type ItemSale, type ItemSaleInput } from "./itemSale.js";
 import { formatUnits, parseUnits, pricePerSecondUnits, pricePerTokenUnits } from "./metering.js";
 import {
   MeteredSession,
@@ -27,7 +29,6 @@ import type {
   ChallengeEvent,
   ChannelSummary,
   ChannelView,
-  CommitmentView,
   DemoInfo,
   MeteredChunkEvent,
   Network,
@@ -40,7 +41,6 @@ import type {
 } from "./types.js";
 
 const DEMO_LABEL = "Demo inference channel";
-const ROW_LIMIT = 240;
 const REFUND_WAITING_LEDGERS = 17_280;
 
 type SettlementMode = "simulated" | "onchain";
@@ -53,8 +53,8 @@ export type DemoGatewayOptions = {
 };
 
 export class ChannelBusyError extends Error {
-  constructor() {
-    super("A stream is already running on this channel. Wait for it to settle.");
+  constructor(message = "A stream is already running on this channel. Wait for it to settle.") {
+    super(message);
   }
 }
 
@@ -90,9 +90,10 @@ export class DemoGateway implements ChannelQuery {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly receipts = new Map<string, SessionReceipt>();
   private readonly pendingSettlements = new Map<string, Promise<SessionReceipt>>();
-  private readonly rows: StreamRow[] = [];
+  private readonly activity: ActivityLog;
   private latestSessionId: string | null = null;
   private activeSessionId: string | null = null;
+  private itemInFlight = false;
   /** Channel-wide cumulative amount already signed across settled and live sessions. */
   private channelCommittedUnits = 0n;
   private channelBaseSynced = false;
@@ -117,6 +118,7 @@ export class DemoGateway implements ChannelQuery {
     this.merchantAddress = config.MERCHANT_ADDRESS ?? deriveAccount("provider");
     this.now = options.now ?? (() => new Date());
     this.newId = options.newId ?? (() => randomUUID());
+    this.activity = new ActivityLog(this.decimals, this.now);
     this.createdAt = this.now().toISOString();
     this.commitmentSecret = config.DEMO_COMMITMENT_SECRET ?? Keypair.random().secret();
     this.commitmentPublicKey = Keypair.fromSecret(this.commitmentSecret).publicKey();
@@ -157,6 +159,7 @@ export class DemoGateway implements ChannelQuery {
         : tokensForPreset(presetId);
     if (!units) return null;
     if (this.activeSessionId !== null) throw new ChannelBusyError();
+    if (this.itemInFlight) throw new ChannelBusyError("An item purchase is still settling. Wait for it to finish.");
     await this.syncChannelBase();
     const id = this.newId();
     const signer = this.signer();
@@ -193,7 +196,7 @@ export class DemoGateway implements ChannelQuery {
     const grant = entry.engine.nextUnit();
     if (!grant) return null;
     this.channelCommittedUnits = grant.commitment.amountUnits;
-    this.recordRow(sessionId, entry.billingMode, grant);
+    this.activity.recordUnit(sessionId, entry.billingMode, grant);
     return entry.billingMode === "second"
       ? this.secondTickEvent(entry, grant)
       : this.tokenEvent(entry, grant);
@@ -303,34 +306,37 @@ export class DemoGateway implements ChannelQuery {
 
   async streams(address: string, limit: number): Promise<StreamRow[]> {
     if (address !== this.channelAddress) return [];
-    return this.rows.slice(-limit).reverse();
+    return this.activity.recent(limit);
   }
 
-  /** Signs one cumulative commitment for a fixed price item purchase. */
-  signPayment(amountUnits: bigint): CommitmentView {
-    const signed = this.signer()(amountUnits);
-    return { amountUnits: signed.amountUnits.toString(), signature: signed.signature };
-  }
-
-  /** Records a one-shot item purchase as channel payment activity. */
-  recordItemSale(input: {
-    paymentId: string;
-    itemId: string;
-    amountUnits: bigint;
-    signature: string;
-  }): void {
-    this.rows.push({
-      id: `item:${input.paymentId}`,
-      sessionId: input.paymentId,
-      billingMode: "item",
-      unitIndex: 1,
-      units: 1,
-      itemId: input.itemId,
-      cumulativeUsdc: formatUnits(input.amountUnits, this.decimals),
-      signature: input.signature,
-      createdAt: this.now().toISOString(),
-    });
-    if (this.rows.length > ROW_LIMIT) this.rows.splice(0, this.rows.length - ROW_LIMIT);
+  /**
+   * Signs the cumulative channel amount for one fixed price item purchase and
+   * claims it on chain when a settler is configured. A live stream and an item
+   * purchase cannot share the channel, so either one in flight rejects the call.
+   */
+  async settleItem(input: ItemSaleInput): Promise<ItemSale> {
+    if (this.activeSessionId !== null) throw new ChannelBusyError();
+    if (this.itemInFlight) {
+      throw new ChannelBusyError("An item purchase is already settling. Wait for it to finish.");
+    }
+    this.itemInFlight = true;
+    try {
+      await this.syncChannelBase();
+      const sale = await settleItemSale(
+        {
+          channelAddress: this.channelAddress,
+          settler: this.settler,
+          committedUnits: this.channelCommittedUnits,
+          signer: this.signer(),
+        },
+        input,
+      );
+      this.channelCommittedUnits = sale.amountUnits;
+      this.activity.recordItem(input, sale);
+      return sale;
+    } finally {
+      this.itemInFlight = false;
+    }
   }
 
   private signer(): CommitmentSigner {
@@ -356,20 +362,6 @@ export class DemoGateway implements ChannelQuery {
   private latestSnapshot(): SessionSnapshot | null {
     if (this.latestSessionId === null) return null;
     return this.sessions.get(this.latestSessionId)?.engine.snapshot() ?? null;
-  }
-
-  private recordRow(sessionId: string, billingMode: BillingMode, grant: UnitGrant): void {
-    this.rows.push({
-      id: `${sessionId}:${grant.index}`,
-      sessionId,
-      billingMode,
-      unitIndex: grant.index,
-      units: grant.index,
-      cumulativeUsdc: formatUnits(grant.committedUnits, this.decimals),
-      signature: grant.commitment.signature,
-      createdAt: this.now().toISOString(),
-    });
-    if (this.rows.length > ROW_LIMIT) this.rows.splice(0, this.rows.length - ROW_LIMIT);
   }
 
   private challengeEvent(engine: MeteredSession): ChallengeEvent {

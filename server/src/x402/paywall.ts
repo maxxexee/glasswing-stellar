@@ -3,7 +3,8 @@
 import { randomUUID } from "node:crypto";
 
 import type { DemoGateway } from "../demoService.js";
-import { SIMULATED_NOTE } from "../demoSupport.js";
+import { ONCHAIN_NOTE, SIMULATED_NOTE } from "../demoSupport.js";
+import type { ItemSale } from "../itemSale.js";
 import { pricePerItemUnits } from "../metering.js";
 import { PAYWALL_ITEMS, type PaywallItem } from "../paywallCatalog.js";
 import type {
@@ -77,9 +78,14 @@ export class Paywall {
 
   /** Public catalog and honest demo mode flags. */
   info(): PaywallInfo {
+    const settlement = this.demo.settlementMode;
     return {
       items: [...this.items.values()].map((item) => this.itemInfo(item)),
-      mode: { content: "pre-made", settlement: "simulated", note: SIMULATED_NOTE },
+      mode: {
+        content: "pre-made",
+        settlement,
+        note: settlement === "onchain" ? ONCHAIN_NOTE : SIMULATED_NOTE,
+      },
     };
   }
 
@@ -92,8 +98,8 @@ export class Paywall {
     });
   }
 
-  /** Verifies a paid request, charges the wallet once, and returns the item. */
-  buy(itemId: string, paymentHeader: string): PaywallPurchase {
+  /** Verifies a paid request, settles once on the channel, charges the wallet, and returns the item. */
+  async buy(itemId: string, paymentHeader: string): Promise<PaywallPurchase> {
     const item = this.requireItem(itemId);
     const payload = decodePaymentHeader(paymentHeader);
     const nonce = payload.payload.nonce;
@@ -134,18 +140,18 @@ export class Paywall {
   }
 
   /** Trusted demo path. It uses the same wallet limits without an HTTP signature. */
-  buyDemo(itemId: string): PaywallPurchase | null {
+  async buyDemo(itemId: string): Promise<PaywallPurchase | null> {
     const item = this.items.get(itemId);
     if (!item) return null;
     return this.deliver(item, this.wallet, this.requirementFor(item), randomUUID());
   }
 
-  private deliver(
+  private async deliver(
     item: PaywallItem,
     wallet: AgentWallet,
     requirement: PaymentRequirement,
     paymentId: string,
-  ): PaywallPurchase {
+  ): Promise<PaywallPurchase> {
     const priceUnits = BigInt(requirement.amount);
     let reservationId: string;
     try {
@@ -154,15 +160,9 @@ export class Paywall {
       throw this.withPayer(error, wallet.address);
     }
     try {
-      const commitment = this.demo.signPayment(priceUnits);
+      const sale = await this.demo.settleItem({ paymentId, itemId: item.id, priceUnits });
       wallet.capture(reservationId, priceUnits);
-      this.demo.recordItemSale({
-        paymentId,
-        itemId: item.id,
-        amountUnits: priceUnits,
-        signature: commitment.signature,
-      });
-      return this.purchaseFor(item, wallet, commitment, paymentId);
+      return this.purchaseFor(item, wallet, sale, paymentId);
     } catch (error) {
       wallet.release(reservationId);
       throw error instanceof SpendControlError ? this.withPayer(error, wallet.address) : error;
@@ -172,7 +172,7 @@ export class Paywall {
   private purchaseFor(
     item: PaywallItem,
     wallet: AgentWallet,
-    commitment: PaywallReceipt["commitment"],
+    sale: ItemSale,
     paymentId: string,
   ): PaywallPurchase {
     const info = this.itemInfo(item);
@@ -185,14 +185,8 @@ export class Paywall {
       channelAddress: this.demo.channelAddress,
       network: this.networkName,
       walletAddress: wallet.address,
-      commitment,
-      settlement: {
-        mode: "simulated",
-        txHash: null,
-        ledger: null,
-        closeEffectiveAtLedger: null,
-        note: SIMULATED_NOTE,
-      },
+      commitment: sale.commitment,
+      settlement: sale.settlement,
       paidAt: new Date(this.now()).toISOString(),
     };
     return { item: info, receipt, content: item.content };

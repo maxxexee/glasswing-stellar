@@ -435,4 +435,27 @@ describe("on-chain settlement over HTTP", () => {
     expect(receipt?.receipt.committedUsdc).toBe("0.0001");
     expect(receipt?.receipt.latestCommitment.amountUnits).toBe("501000");
   });
+
+  it("settles item purchases cumulatively and blocks them while a stream is live", async () => {
+    const fake = fakeSettler();
+    const config = loadConfig({
+      DEMO_TOKEN_INTERVAL_MS: "0",
+      DEMO_BUDGET_USDC: "0.02",
+      PRICE_PER_TOKEN_USDC: "0.0001",
+    });
+    const demo = new DemoGateway(config, { settler: fake.settler });
+    const challenge = await demo.startSession("explain");
+    if (!challenge) throw new Error("expected a session");
+    const item = { paymentId: "item-1", itemId: "x402-headers", priceUnits: 20000n };
+    await expect(demo.settleItem(item)).rejects.toThrow(ChannelBusyError);
+    demo.nextChunk(challenge.sessionId);
+    await demo.settle(challenge.sessionId);
+    const streamed = fake.claims[0]?.amount ?? 0n;
+
+    const sale = await demo.settleItem(item);
+    expect(sale.settlement.mode).toBe("onchain");
+    expect(sale.settlement.txHash).toBe("ab".repeat(32));
+    expect(fake.claims[1]?.amount).toBe(streamed + 20000n);
+    expect(sale.commitment.amountUnits).toBe((streamed + 20000n).toString());
+  });
 });

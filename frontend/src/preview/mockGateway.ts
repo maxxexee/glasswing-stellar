@@ -46,7 +46,7 @@ const ROW_LIMIT = 240;
 const INTERVAL_MS = 35;
 const SECOND_INTERVAL_MS = 1_000;
 const SIMULATED_NOTE =
-  "Simulated close. No channel contract is deployed yet. This receipt is not an on-chain transaction.";
+  "Simulated close. No on-chain settlement was made. This receipt is not an on-chain transaction.";
 
 function makeSignature(): string {
   const bytes = new Uint8Array(64);

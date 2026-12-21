@@ -5,6 +5,7 @@ import type { Express, Request, Response } from "express";
 import { parseBillingMode } from "./billingMode.js";
 import { ChannelBusyError } from "./demoService.js";
 import { runMeteredStream } from "./demoStream.js";
+import { SettlementFailedError } from "./itemSale.js";
 import { sendError } from "./routes.js";
 import {
   PAYMENT_REQUIRED_HEADER,
@@ -32,12 +33,24 @@ function sendPaymentError(res: Response, error: SpendControlError, service: X402
   res.json({ code: error.code, message: error.message, details: error.details });
 }
 
+function sendSettlementError(res: Response, error: unknown): boolean {
+  if (error instanceof ChannelBusyError) {
+    sendError(res, 409, "channel_busy", error.message);
+    return true;
+  }
+  if (error instanceof SettlementFailedError) {
+    sendError(res, 502, "settlement_failed", error.message);
+    return true;
+  }
+  return false;
+}
+
 export function registerX402Routes(app: Express, service: X402StreamService): void {
   app.get("/api/x402/items", (_req: Request, res: Response) => {
     res.json(service.paywall.info());
   });
 
-  app.get("/api/x402/item", (req: Request, res: Response) => {
+  app.get("/api/x402/item", async (req: Request, res: Response) => {
     const itemId = typeof req.query.itemId === "string" ? req.query.itemId : "";
     if (!service.paywall.hasItem(itemId)) {
       sendError(res, 400, "invalid_item", "Pick an item from GET /api/x402/items.");
@@ -53,13 +66,17 @@ export function registerX402Routes(app: Express, service: X402StreamService): vo
       return;
     }
     try {
-      const purchase = service.paywall.buy(itemId, header);
+      const purchase = await service.paywall.buy(itemId, header);
       res
         .status(200)
-        .set(PAYMENT_RESPONSE_HEADER, service.successHeader(purchase.receipt.walletAddress))
+        .set(
+          PAYMENT_RESPONSE_HEADER,
+          service.successHeader(purchase.receipt.walletAddress, purchase.receipt.settlement),
+        )
         .set("Content-Type", purchase.item.mimeType)
         .send(purchase.content);
     } catch (error) {
+      if (sendSettlementError(res, error)) return;
       if (error instanceof SpendControlError) {
         sendPaymentError(res, error, service);
         return;
@@ -92,10 +109,7 @@ export function registerX402Routes(app: Express, service: X402StreamService): vo
       const started = await service.openPaidStream(presetId, header);
       await runMeteredStream(req, res, started.stream, started.challenge);
     } catch (error) {
-      if (error instanceof ChannelBusyError) {
-        sendError(res, 409, "channel_busy", error.message);
-        return;
-      }
+      if (sendSettlementError(res, error)) return;
       if (error instanceof SpendControlError) {
         sendPaymentError(res, error, service);
         return;

@@ -25,8 +25,9 @@ chain.
 
 - Fixed price demo items at 0.002 USDC: one 402 quote for the exact price, one signed item
   proof (`glasswing.x402.item.open.v1`), one wallet capture, one delivery.
-- Success `PAYMENT-RESPONSE` has `settlementMode: "simulated"`. Item settlement is still
-  simulated. It uses the same wallet limits, ledger, and channel activity as a stream.
+- Success `PAYMENT-RESPONSE` carries the item receipt's `settlementMode` and the channel
+  settle transaction hash. It uses the same wallet limits, ledger, and channel activity as a
+  stream.
 - Pre-made demo items: an SVG flow diagram and a JSON header reference.
 
 ### 1. Limits layer
@@ -53,8 +54,8 @@ chain.
 - x402 scheme `glasswing-channel` with `extra.settlementModel = "batch-settlement"`. The
   flow matches the official batch model (prepaid channel deposit, cumulative vouchers, one
   claim) but is custom to Glasswing on Stellar.
-- Honest labels: scripted output, simulated paywall settlement, and a stream close that is
-  on chain when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set (simulated otherwise).
+- Honest labels: scripted output, and item and stream closes that are on chain when
+  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set (simulated otherwise).
 
 ## What the demo does today
 
@@ -148,10 +149,10 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 | Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | Base x402 paywall for fixed price items, x402 402 quote and signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 67 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes on chain. |
+| Working product | 30 | Base x402 paywall for fixed price items, x402 402 quote and signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 70 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
 | Innovation | 25 | Per-token and per-second MPP commitments plus official-style x402 limits and on-chain session budget. No tranche. |
 | Market fit | 25 | AI agent operators paying inference providers with hard cost caps, metered by token or by second, and visible limits. |
-| Code quality | 20 | Pure core, typed boundaries, clippy clean, 67 server tests, slop check, honest limits, llms.txt. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, 70 server tests, slop check, honest limits, llms.txt. |
 
 ## Milestones
 
@@ -169,7 +170,8 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - [x] Testnet deploy: USDC SAC, channel contract at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`, one real close transaction.
 - [x] Wire gateway to chain for real `close` and explorer links (three testnet settles
       recorded in `docs/DORAHACKS.md`).
-- [ ] Paywall item purchase on chain. Item settlement is simulated today.
+- [x] Paywall item purchase on chain, cumulative on the channel, with tx hash in the receipt
+      and `PAYMENT-RESPONSE`.
 - [ ] Success `PAYMENT-RESPONSE` header for the paid stream close.
 - [ ] Period-based on-chain spend permission to back the rolling window.
 - [ ] Replace scripted source with an optional real model adapter.
@@ -184,12 +186,13 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
   (gitignored).
 - The gateway reads the channel withdrawn total on the first session after a restart, so
   cumulative claims stay valid on the same channel.
-- Paywall item purchase does not call the contract and stays simulated.
+- Paywall item purchase calls the contract when configured and stays simulated without
+  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY`.
 
 ## Known limits
 
 - Contract is unaudited.
-- Stream close is on chain on testnet when configured. Paywall item purchase is simulated.
+- Stream close and paywall item purchase are on chain on testnet when configured.
 - Output is scripted, not live inference.
 - Session storage is in memory. Optional wallet spend ledger persists to JSON for one writer.
 - Wallet sign-in is not wired.

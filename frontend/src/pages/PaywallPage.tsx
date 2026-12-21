@@ -110,13 +110,23 @@ function PaywallHeader() {
   );
 }
 
-function PaywallBanner({ items, note }: { items: PaywallItemInfo[]; note: string }) {
+function PaywallBanner({
+  items,
+  note,
+  onchain,
+}: {
+  items: PaywallItemInfo[];
+  note: string;
+  onchain: boolean;
+}) {
   const price = items[0]?.priceUsdc ?? "";
   return (
     <div className="demo-banner">
       <div className="demo-banner-modes">
         <span className="tag">pre-made item</span>
-        <span className="tag warn">simulated close</span>
+        <span className={`tag ${onchain ? "ok" : "warn"}`}>
+          {onchain ? "on-chain settle" : "simulated close"}
+        </span>
         <span className="tag">fixed price</span>
         <span className="hint">{price} USDC per item · one delivery per payment</span>
       </div>
@@ -188,7 +198,13 @@ export function PaywallPage({
     <div className="page">
       <PaywallHeader />
       <PaywallNotices error={error} loadError={paywall.error} onRetry={paywall.reload} />
-      {paywall.info ? <PaywallBanner items={items} note={paywall.info.mode.note} /> : null}
+      {paywall.info ? (
+        <PaywallBanner
+          items={items}
+          note={paywall.info.mode.note}
+          onchain={paywall.info.mode.settlement === "onchain"}
+        />
+      ) : null}
       <div className="paywall-layout">
         <div className="paywall-column">
           <ItemsCard
