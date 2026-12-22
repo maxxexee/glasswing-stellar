@@ -19,19 +19,18 @@ import {
 import type { Network, SessionReceipt } from "../src/types.js";
 
 type Health = { ok: boolean; network: Network; configured: { channel: boolean; mpp: boolean } };
-type StreamResult = {
-  status: number;
-  sessionId: string | null;
-  tokens: number;
-  receipt: SessionReceipt | null;
-};
+type StreamResult = { status: number; sessionId: string | null; tokens: number; receipt: SessionReceipt | null };
+type TxRef = { label: string; hash: string };
+type StreamEventShape = { type: string; sessionId?: string; receipt?: SessionReceipt };
 
 class LiveCheckError extends Error {}
-
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new LiveCheckError(message);
 }
 
+function out(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
 function loadEnvFile(path: string): void {
   if (!existsSync(path)) return;
   for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
@@ -44,7 +43,6 @@ function loadEnvFile(path: string): void {
     if (process.env[key] === undefined && value !== "") process.env[key] = value;
   }
 }
-
 function argValue(flag: string): string | null {
   const index = process.argv.indexOf(flag);
   return index >= 0 ? process.argv[index + 1] ?? null : null;
@@ -90,13 +88,11 @@ async function readStream(
     const reader = response.body?.getReader();
     assert(reader, "Stream has no body.");
     const decoder = new TextDecoder();
+    const state: StreamResult = { status: response.status, sessionId: null, tokens: 0, receipt: null };
     let buffer = "";
-    let sessionId: string | null = null;
-    let tokens = 0;
-    let receipt: SessionReceipt | null = null;
     const heartbeat = (): void => {
-      if (sessionId === null) return;
-      void fetch(`${base}/api/sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
+      if (state.sessionId === null) return;
+      void fetch(`${base}/api/sessions/${encodeURIComponent(state.sessionId)}/heartbeat`, {
         method: "POST",
       }).catch(() => {});
     };
@@ -105,46 +101,39 @@ async function readStream(
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary !== -1) {
-          const block = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          if (block.startsWith("data: ")) {
-            const event = JSON.parse(block.slice(6)) as {
-              type: string;
-              sessionId?: string;
-              text?: string;
-              receipt?: SessionReceipt;
-            };
-            if (event.type === "challenge" && typeof event.sessionId === "string") {
-              sessionId = event.sessionId;
-              heartbeat();
-              heartbeatTimer = setInterval(heartbeat, 300);
-            }
-            if (event.type === "token" || event.type === "tick") tokens += 1;
-            if (event.type === "receipt" && event.receipt) receipt = event.receipt;
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          if (!block.startsWith("data: ")) continue;
+          const event = JSON.parse(block.slice(6)) as StreamEventShape;
+          if (event.type === "challenge" && typeof event.sessionId === "string") {
+            state.sessionId = event.sessionId;
+            heartbeat();
+            heartbeatTimer = setInterval(heartbeat, 300);
           }
-          boundary = buffer.indexOf("\n\n");
+          if (event.type === "token" || event.type === "tick") state.tokens += 1;
+          if (event.type === "receipt" && event.receipt) state.receipt = event.receipt;
         }
       }
     } finally {
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       reader.releaseLock();
     }
-    return { status: response.status, sessionId, tokens, receipt };
+    return state;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-/** Reads Horizon through public DNS, so a broken local resolver still works. */
-async function fetchHorizonJson(url: string): Promise<{ status: number; body: unknown }> {
-  const parsed = new URL(url);
-  assert(parsed.protocol === "https:", "Horizon URL must use https.");
+async function publicAddress(hostname: string): Promise<string> {
   const resolver = new Resolver({ timeout: 3_000, tries: 1 });
   resolver.setServers(["1.1.1.1", "8.8.8.8"]);
-  const [address] = await resolver.resolve4(parsed.hostname);
-  assert(address, `Could not resolve ${parsed.hostname}.`);
+  const [address] = await resolver.resolve4(hostname);
+  assert(address, `Could not resolve ${hostname}.`);
+  return address;
+}
+
+function httpsJson(parsed: URL, address: string): Promise<{ status: number; body: unknown }> {
   const lookup = (
     _hostname: string,
     options: { all?: boolean } | number,
@@ -169,7 +158,8 @@ async function fetchHorizonJson(url: string): Promise<{ status: number; body: un
         });
         response.on("end", () => {
           try {
-            resolvePromise({ status: response.statusCode ?? 0, body: JSON.parse(text) as unknown });
+            const body: unknown = JSON.parse(text);
+            resolvePromise({ status: response.statusCode ?? 0, body });
           } catch {
             reject(new Error("Horizon returned invalid JSON."));
           }
@@ -182,56 +172,38 @@ async function fetchHorizonJson(url: string): Promise<{ status: number; body: un
   });
 }
 
-function requireOnchain(receipt: SessionReceipt | { settlement: { mode: string; txHash: string | null } }, label: string): string {
-  assert(receipt.settlement.mode === "onchain", `${label}: settlement is ${receipt.settlement.mode}, expected onchain.`);
+/** Reads Horizon through public DNS, so a broken local resolver still works. */
+async function fetchHorizonJson(url: string): Promise<{ status: number; body: unknown }> {
+  const parsed = new URL(url);
+  assert(parsed.protocol === "https:", "Horizon URL must use https.");
+  return httpsJson(parsed, await publicAddress(parsed.hostname));
+}
+
+function requireOnchain(
+  receipt: SessionReceipt | { settlement: { mode: string; txHash: string | null } },
+  label: string,
+): string {
+  assert(
+    receipt.settlement.mode === "onchain",
+    `${label}: settlement is ${receipt.settlement.mode}, expected onchain.`,
+  );
   assert(receipt.settlement.txHash, `${label}: missing transaction hash.`);
   return receipt.settlement.txHash;
 }
 
-async function main(): Promise<void> {
-  const here = dirname(fileURLToPath(import.meta.url));
-  loadEnvFile(resolve(here, "../.env"));
-  const base = (argValue("--base") ?? process.env.LIVE_CHECK_BASE ?? "https://glasswing-stellar-api.brimble.app").replace(/\/+$/, "");
-  const secret = process.env.DEMO_COMMITMENT_SECRET;
-  assert(secret, "DEMO_COMMITMENT_SECRET is required (server/.env or environment).");
-  const wallet = Keypair.fromSecret(secret).publicKey();
-  const txHashes: Array<{ label: string; hash: string }> = [];
-
-  console.log(`Live check: ${base}`);
-
-  const healthResponse = await fetch(`${base}/api/health`);
-  assert(healthResponse.status === 200, `Health returned HTTP ${healthResponse.status}.`);
-  const health = (await healthResponse.json()) as Health;
-  assert(health.ok === true, "Health is not ok.");
-  assert(health.configured.channel && health.configured.mpp, "Health reports unconfigured channel or mpp.");
-  console.log(`  ok health: ${health.network}`);
-
-  const stream = await readStream(base, `${base}/api/demo/stream?presetId=explain&billingMode=token&heartbeat=1`);
-  assert(stream.receipt, "Demo stream returned no receipt.");
-  assert(stream.tokens > 0, "Demo stream delivered no tokens.");
-  assert(stream.receipt.tokensDelivered === stream.tokens, "Receipt token count does not match delivered tokens.");
-  txHashes.push({ label: "demo stream", hash: requireOnchain(stream.receipt, "demo stream") });
-  console.log(`  ok stream: ${stream.tokens} tokens, ${stream.receipt.committedUsdc} USDC, ${stream.receipt.outcome}`);
-
-  const itemResponse = await fetch(`${base}/api/demo/item`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ itemId: "mpp-flow" }),
-  });
-  assert(itemResponse.status === 200, `Demo item returned HTTP ${itemResponse.status}.`);
-  const itemBody = (await itemResponse.json()) as {
-    purchase: { receipt: { priceUsdc: string; settlement: { mode: string; txHash: string | null } } };
-  };
-  txHashes.push({ label: "demo item", hash: requireOnchain(itemBody.purchase.receipt, "demo item") });
-  console.log(`  ok item: ${itemBody.purchase.receipt.priceUsdc} USDC`);
-
+async function runX402Checks(
+  base: string,
+  secret: string,
+  wallet: string,
+  txs: TxRef[],
+): Promise<void> {
   const quoteResponse = await fetch(`${base}/api/x402/stream?presetId=pricing&billingMode=token`);
   assert(quoteResponse.status === 402, `x402 quote returned HTTP ${quoteResponse.status}, expected 402.`);
   const required = decodeHeader<PaymentRequired>(quoteResponse.headers.get(PAYMENT_REQUIRED_HEADER));
   assert(required.x402Version === X402_VERSION, "x402 quote has the wrong version.");
   assert(required.accepts.length > 0, "x402 quote has no accepted terms.");
   assert(required.accepts[0]?.scheme === "glasswing-channel", "x402 quote has the wrong scheme.");
-  console.log(`  ok x402 quote: ${required.accepts[0]?.amount} units for ${required.resource.url}`);
+  out(`  ok x402 quote: ${required.accepts[0]?.amount} units for ${required.resource.url}`);
 
   const paymentHeader = openPaymentHeader(required, secret, wallet);
   const signed = await readStream(
@@ -241,8 +213,8 @@ async function main(): Promise<void> {
   );
   assert(signed.receipt, "Signed x402 stream returned no receipt.");
   assert(signed.tokens > 0, "Signed x402 stream delivered no tokens.");
-  txHashes.push({ label: "signed x402 stream", hash: requireOnchain(signed.receipt, "signed x402 stream") });
-  console.log(`  ok signed proof: ${signed.tokens} tokens, ${signed.receipt.committedUsdc} USDC`);
+  txs.push({ label: "signed x402 stream", hash: requireOnchain(signed.receipt, "signed x402 stream") });
+  out(`  ok signed proof: ${signed.tokens} tokens, ${signed.receipt.committedUsdc} USDC`);
 
   const replay = await fetch(`${base}/api/x402/stream?presetId=pricing&billingMode=token`, {
     headers: { [PAYMENT_SIGNATURE_HEADER]: paymentHeader },
@@ -253,23 +225,72 @@ async function main(): Promise<void> {
     replayBody?.code === "challenge_invalid" || replayBody?.code === "payment_proof_invalid",
     `Replay error code was ${replayBody?.code ?? "missing"}.`,
   );
-  console.log(`  ok replay rejected: ${replay.status} ${replayBody.code}`);
+  out(`  ok replay rejected: ${replay.status} ${replayBody.code}`);
+}
 
-  const horizon =
-    argValue("--horizon") ??
-    process.env.HORIZON_URL ??
-    (health.network === "mainnet" ? "https://horizon.stellar.org" : "https://horizon-testnet.stellar.org");
-  assert(health.network !== "local", "Horizon confirmation needs testnet or mainnet.");
-  for (const tx of txHashes) {
+async function confirmOnchain(txs: TxRef[], horizon: string): Promise<void> {
+  for (const tx of txs) {
     const response = await fetchHorizonJson(`${horizon}/transactions/${tx.hash}`);
     assert(response.status === 200, `Horizon returned HTTP ${response.status} for ${tx.label}.`);
     const body = response.body as { successful?: boolean; hash?: string };
     assert(body.successful === true, `Horizon did not confirm ${tx.label} (${tx.hash}).`);
     assert(body.hash === tx.hash, `Horizon hash mismatch for ${tx.label}.`);
-    console.log(`  ok horizon ${tx.label}: ${tx.hash.slice(0, 12)}...`);
+    out(`  ok horizon ${tx.label}: ${tx.hash.slice(0, 12)}...`);
   }
+}
 
-  console.log(`Live check passed: ${txHashes.length} on-chain transactions confirmed.`);
+async function runDemoChecks(base: string, txs: TxRef[]): Promise<Health> {
+  out(`Live check: ${base}`);
+  const healthResponse = await fetch(`${base}/api/health`);
+  assert(healthResponse.status === 200, `Health returned HTTP ${healthResponse.status}.`);
+  const health = (await healthResponse.json()) as Health;
+  assert(health.ok === true, "Health is not ok.");
+  assert(health.configured.channel && health.configured.mpp, "Health reports unconfigured channel or mpp.");
+  out(`  ok health: ${health.network}`);
+
+  const stream = await readStream(
+    base,
+    `${base}/api/demo/stream?presetId=explain&billingMode=token&heartbeat=1`,
+  );
+  assert(stream.receipt, "Demo stream returned no receipt.");
+  assert(stream.tokens > 0, "Demo stream delivered no tokens.");
+  assert(stream.receipt.tokensDelivered === stream.tokens, "Receipt token count does not match.");
+  txs.push({ label: "demo stream", hash: requireOnchain(stream.receipt, "demo stream") });
+  out(`  ok stream: ${stream.tokens} tokens, ${stream.receipt.committedUsdc} USDC, ${stream.receipt.outcome}`);
+
+  const itemResponse = await fetch(`${base}/api/demo/item`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ itemId: "mpp-flow" }),
+  });
+  assert(itemResponse.status === 200, `Demo item returned HTTP ${itemResponse.status}.`);
+  const itemBody = (await itemResponse.json()) as {
+    purchase: { receipt: { priceUsdc: string; settlement: { mode: string; txHash: string | null } } };
+  };
+  txs.push({ label: "demo item", hash: requireOnchain(itemBody.purchase.receipt, "demo item") });
+  out(`  ok item: ${itemBody.purchase.receipt.priceUsdc} USDC`);
+  return health;
+}
+
+async function main(): Promise<void> {
+  const here = dirname(fileURLToPath(import.meta.url));
+  loadEnvFile(resolve(here, "../.env"));
+  const configuredBase = argValue("--base") ?? process.env.LIVE_CHECK_BASE;
+  const base = (configuredBase ?? "https://glasswing-stellar-api.brimble.app").replace(/\/+$/, "");
+  const secret = process.env.DEMO_COMMITMENT_SECRET;
+  assert(secret, "DEMO_COMMITMENT_SECRET is required (server/.env or environment).");
+  const wallet = Keypair.fromSecret(secret).publicKey();
+  const txs: TxRef[] = [];
+  const health = await runDemoChecks(base, txs);
+  await runX402Checks(base, secret, wallet, txs);
+  const defaultHorizon =
+    health.network === "mainnet"
+      ? "https://horizon.stellar.org"
+      : "https://horizon-testnet.stellar.org";
+  const horizon = argValue("--horizon") ?? process.env.HORIZON_URL ?? defaultHorizon;
+  assert(health.network !== "local", "Horizon confirmation needs testnet or mainnet.");
+  await confirmOnchain(txs, horizon);
+  out(`Live check passed: ${txs.length} on-chain transactions confirmed.`);
 }
 
 main().catch((error: unknown) => {
