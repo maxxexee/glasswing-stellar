@@ -2,6 +2,7 @@
 
 import type { Express, Request, Response } from "express";
 
+import { parseBearer, type AuthService } from "./auth.js";
 import { parseBillingMode } from "./billingMode.js";
 import { ChannelBusyError } from "./demoService.js";
 import { runMeteredStream } from "./demoStream.js";
@@ -83,7 +84,11 @@ function itemHandler(service: X402StreamService) {
   };
 }
 
-export function registerX402Routes(app: Express, service: X402StreamService): void {
+export function registerX402Routes(
+  app: Express,
+  service: X402StreamService,
+  auth?: AuthService,
+): void {
   app.get("/api/x402/items", (_req: Request, res: Response) => {
     res.json(service.paywall.info());
   });
@@ -131,7 +136,22 @@ export function registerX402Routes(app: Express, service: X402StreamService): vo
     }
   });
 
-  app.get("/api/x402/wallet", (_req: Request, res: Response) => {
-    res.json(service.walletView());
+  app.get("/api/x402/wallet", (req: Request, res: Response) => {
+    const view = service.walletView();
+    const token = parseBearer(req.header("authorization"));
+    const session = token && auth ? auth.sessionFromToken(token) : null;
+    if (!session) {
+      res.json(view);
+      return;
+    }
+    res.json({
+      ...view,
+      policy: { ...view.policy, owner: session.address },
+      identity: {
+        address: session.address,
+        walletName: session.walletName,
+        expiresAt: session.expiresAt,
+      },
+    });
   });
 }

@@ -240,6 +240,7 @@
               Signed in with <span id="wallet-connected-name">wallet</span>
             </p>
             <code id="wallet-connected-address" class="mt-2 block break-all font-mono text-[11px] leading-relaxed text-ink"></code>
+            <p id="wallet-connected-policy" class="mt-2 text-[11px] leading-relaxed text-ink-muted" hidden></p>
             <div class="mt-3 flex flex-wrap gap-2">
               <a href="/app/#/terminal" class="wallet-continue">Open dashboard</a>
               <button type="button" id="wallet-disconnect" class="rounded-lg border border-ink/10 px-3 py-2 text-[12px] font-medium text-ink-muted transition-colors hover:bg-ink/5">Disconnect</button>
@@ -332,6 +333,9 @@
     const LOBSTR_MODULE = 'https://esm.sh/@lobstrco/signer-extension-api@3.0.0';
     const CONNECT_TIMEOUT_MS = 60000;
     const CONNECTED_KEY = 'glasswing.wallet';
+    const API_BASE = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+      ? 'http://127.0.0.1:4000'
+      : 'https://glasswing-stellar-api.brimble.app';
 
     const WALLETS = [
       { id: 'varial', name: 'Varial', check: () => Boolean(window.freighterApi || window.varialApi || window.freighter), web: false, connect: connectVarial },
@@ -346,6 +350,7 @@
     const walletConnected = document.getElementById('wallet-connected');
     const walletConnectedName = document.getElementById('wallet-connected-name');
     const walletConnectedAddress = document.getElementById('wallet-connected-address');
+    const walletConnectedPolicy = document.getElementById('wallet-connected-policy');
     const walletDisconnect = document.getElementById('wallet-disconnect');
 
     function walletEntry(id) {
@@ -482,6 +487,96 @@
       return firstAddress(address);
     }
 
+    function extractSignature(value) {
+      if (typeof value === 'string' && value) return value;
+      if (value && typeof value === 'object') {
+        if (value.error) throw new Error(value.error.message || 'The wallet denied signing.');
+        for (const key of ['signedMessage', 'signature', 'signed_message']) {
+          if (typeof value[key] === 'string' && value[key]) return value[key];
+        }
+      }
+      throw new Error('The wallet did not return a signature.');
+    }
+
+    async function signWithWallet(id, address, message) {
+      if (id === 'varial') {
+        const injected = window.freighterApi || window.varialApi || window.freighter;
+        if (injected && typeof injected.signMessage === 'function') {
+          return extractSignature(await withTimeout(injected.signMessage(message, { address }), 'Varial'));
+        }
+        const sdk = await loadWalletModule(VARIAL_MODULE);
+        const api = sdk.default && sdk.default.signMessage ? sdk.default : sdk;
+        if (typeof api.signMessage !== 'function') {
+          throw new Error('Varial does not offer message signing in this browser.');
+        }
+        return extractSignature(await withTimeout(api.signMessage(message, { address }), 'Varial'));
+      }
+      if (id === 'xbull') {
+        const sdk = window.xBullSDK || window.xbull;
+        if (!sdk || typeof sdk.signMessage !== 'function') {
+          throw new Error('xBull does not offer message signing in this browser.');
+        }
+        return extractSignature(await withTimeout(sdk.signMessage(message, { address }), 'xBull'));
+      }
+      if (id === 'albedo') {
+        const mod = await loadWalletModule(ALBEDO_MODULE);
+        const albedo = mod.default || mod;
+        if (typeof albedo.signMessage !== 'function') {
+          throw new Error('Albedo does not offer message signing in this browser.');
+        }
+        return extractSignature(await withTimeout(albedo.signMessage({ message, pubkey: address }), 'Albedo'));
+      }
+      if (id === 'lobstr') {
+        const mod = await loadWalletModule(LOBSTR_MODULE);
+        const api = mod.default && mod.default.signMessage ? mod.default : mod;
+        if (typeof api.signMessage !== 'function') {
+          throw new Error('LOBSTR does not offer message signing in this browser.');
+        }
+        return extractSignature(await withTimeout(api.signMessage(message), 'LOBSTR'));
+      }
+      throw new Error('This wallet does not support sign-in signatures.');
+    }
+
+    async function authPost(path, body, token) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      let response;
+      try {
+        response = await fetch(API_BASE + path, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify(body)
+        });
+      } catch (error) {
+        throw new Error('Cannot reach the gateway. Try again.');
+      }
+      const data = await response.json().catch(function () { return null; });
+      if (!response.ok) {
+        throw new Error((data && data.message) || 'Sign-in failed with HTTP ' + response.status + '.');
+      }
+      return data || {};
+    }
+
+    async function signInWithWallet(wallet, address) {
+      const challengeResponse = await authPost('/api/auth/challenge', { address: address });
+      const challenge = challengeResponse.challenge;
+      if (!challenge || !challenge.nonce || !challenge.message) {
+        throw new Error('The gateway did not return a sign-in challenge.');
+      }
+      showNote(wallet.name + ' is waiting for a signature. Check your wallet prompt.');
+      const signature = await signWithWallet(wallet.id, address, challenge.message);
+      const verified = await authPost('/api/auth/verify', {
+        address: address,
+        nonce: challenge.nonce,
+        signature: signature,
+        walletName: wallet.name
+      });
+      if (!verified.session || !verified.session.token) {
+        throw new Error('The gateway did not create a session.');
+      }
+      return verified.session;
+    }
+
     function readStoredWallet() {
       try {
         return JSON.parse(localStorage.getItem(CONNECTED_KEY) || 'null');
@@ -509,6 +604,19 @@
     function showConnected(entry) {
       walletConnectedName.textContent = entry.name;
       walletConnectedAddress.textContent = entry.address;
+      const policy = entry.policy;
+      if (policy) {
+        const parts = [];
+        if (policy.rollingLimitUsdc) parts.push(policy.rollingLimitUsdc + ' USDC rolling limit');
+        if (policy.maxAmountPerPaymentUsdc) parts.push(policy.maxAmountPerPaymentUsdc + ' USDC per payment');
+        if (policy.sessionBudgetUsdc) parts.push(policy.sessionBudgetUsdc + ' USDC per session');
+        walletConnectedPolicy.textContent = parts.length
+          ? 'Wallet policy for this address: ' + parts.join(', ') + '.'
+          : '';
+        walletConnectedPolicy.hidden = parts.length === 0;
+      } else {
+        walletConnectedPolicy.hidden = true;
+      }
       walletConnected.hidden = false;
       walletOpen.hidden = true;
     }
@@ -528,7 +636,15 @@
       showNote(wallet.name + ' is waiting for approval. Check your wallet prompt.');
       try {
         const address = await wallet.connect();
-        const entry = { id: wallet.id, name: wallet.name, address: address };
+        const session = await signInWithWallet(wallet, address);
+        const entry = {
+          id: wallet.id,
+          name: wallet.name,
+          address: session.address,
+          token: session.token,
+          expiresAt: session.expiresAt,
+          policy: session.policy
+        };
         storeWallet(entry);
         walletModal.hidden = true;
         document.body.style.overflow = '';
@@ -613,16 +729,45 @@
     artMedia.addEventListener('error', () => artMedia.remove());
     if (artMedia.complete && artMedia.naturalWidth > 0) artMedia.hidden = false;
 
-    walletDisconnect.addEventListener('click', () => {
+    walletDisconnect.addEventListener('click', async () => {
+      const saved = readStoredWallet();
       clearStoredWallet();
       showDisconnected();
+      if (saved && saved.token) {
+        try {
+          await fetch(API_BASE + '/api/auth/logout', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + saved.token }
+          });
+        } catch (error) {
+          return;
+        }
+      }
     });
 
-    const savedWallet = readStoredWallet();
-    if (savedWallet && savedWallet.address && savedWallet.name) {
-      showConnected(savedWallet);
+    async function restoreSession() {
+      const saved = readStoredWallet();
+      if (!saved || !saved.address || !saved.name) return;
+      if (!saved.token || (saved.expiresAt && Date.parse(saved.expiresAt) <= Date.now())) {
+        clearStoredWallet();
+        return;
+      }
+      try {
+        const response = await fetch(API_BASE + '/api/auth/session', {
+          headers: { Authorization: 'Bearer ' + saved.token }
+        });
+        if (!response.ok) throw new Error('session');
+        const data = await response.json();
+        if (!data.session || data.session.address !== saved.address) throw new Error('session');
+        const entry = Object.assign({}, saved, { policy: data.session.policy || saved.policy });
+        storeWallet(entry);
+        showConnected(entry);
+      } catch (error) {
+        clearStoredWallet();
+      }
     }
 
+    restoreSession();
     refreshWalletTags();
   </script>
 </body>

@@ -11,6 +11,16 @@ import type {
 } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+const AUTH_KEY = "glasswing.wallet";
+
+function authToken(): string | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as { token?: unknown } | null;
+    return typeof stored?.token === "string" && stored.token !== "" ? stored.token : null;
+  } catch {
+    return null;
+  }
+}
 
 export class ApiError extends Error {
   constructor(
@@ -46,10 +56,14 @@ async function request<T>(
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   const init: RequestInit = { method, signal: controller.signal };
+  const headers: Record<string, string> = {};
   if (body !== undefined) {
-    init.headers = { "Content-Type": "application/json" };
+    headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
+  const token = authToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (Object.keys(headers).length > 0) init.headers = headers;
   try {
     const response = await fetch(`${apiBase()}${path}`, init);
     const body: unknown = await response.json().catch(() => null);

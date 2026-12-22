@@ -252,7 +252,9 @@ export type WalletLimits = {
     allowedAssets: string[];
     allowedPayees: string[];
     approachingLimitThresholds: number[];
+    owner?: string;
   };
+  identity?: { address: string; walletName: string | null; expiresAt: string };
   spend: { spentInWindowUsdc: string; pendingUsdc: string; remainingUsdc: string };
   ledger: Array<{
     amountUsdc: string;

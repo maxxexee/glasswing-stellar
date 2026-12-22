@@ -1,5 +1,7 @@
 import express, { type ErrorRequestHandler, type Express, type Request, type Response } from "express";
 
+import { AuthService } from "./auth.js";
+import { registerAuthRoutes } from "./authRoutes.js";
 import type { Config } from "./config.js";
 import { registerDemoRoutes } from "./demoRoutes.js";
 import { DemoGateway } from "./demoService.js";
@@ -33,7 +35,7 @@ const corsMiddleware = (req: Request, res: Response, next: () => void): void => 
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type,PAYMENT-SIGNATURE");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,PAYMENT-SIGNATURE");
   }
   if (req.method === "OPTIONS") {
     res.sendStatus(204);
@@ -45,13 +47,27 @@ const corsMiddleware = (req: Request, res: Response, next: () => void): void => 
 export function createApp({ config, demo, x402 }: AppOptions): Express {
   const gateway = demo ?? new DemoGateway(config);
   const limits = x402 ?? new X402StreamService(config, gateway);
+  const walletPolicy = limits.walletView().policy;
+  const auth = new AuthService({
+    network: config.STELLAR_NETWORK,
+    policy: {
+      sessionBudgetUsdc: config.DEMO_BUDGET_USDC,
+      maxAmountPerPaymentUsdc: walletPolicy.maxAmountPerPaymentUsdc,
+      rollingLimitUsdc: walletPolicy.savedLimitUsdc,
+      windowMs: walletPolicy.windowMs,
+      allowedNetworks: walletPolicy.allowedNetworks,
+      allowedAssets: walletPolicy.allowedAssets,
+      allowedPayees: walletPolicy.allowedPayees,
+    },
+  });
   const app = express();
   app.disable("x-powered-by");
   app.use(corsMiddleware);
   app.use(express.json({ limit: "64kb" }));
   registerRoutes(app, config, gateway);
+  registerAuthRoutes(app, auth);
   registerDemoRoutes(app, gateway, limits);
-  registerX402Routes(app, limits);
+  registerX402Routes(app, limits, auth);
   app.use((_req: Request, res: Response) => {
     sendError(res, 404, "not_found", "Unknown route.");
   });
