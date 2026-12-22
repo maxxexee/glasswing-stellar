@@ -114,6 +114,16 @@ function ContractRules({ health }: { health: Health | null }) {
             channel and get the rest back after the delay.
           </p>
         </div>
+        <div>
+          <div className="section-label">4 · Policy and fee</div>
+          <p className="card-sub">
+            {health?.fee.hosted
+              ? `${health.fee.bps} bps accrues in the contract and sweeps at ` +
+                `${health.fee.sweepMinUsdc} USDC. Below that it is waived on close.`
+              : "Self-hosted profile: 0 bps operator fee."}
+            {" "}Policy caps, session expiry, and recovery are fixed at channel creation.
+          </p>
+        </div>
       </div>
     </section>
   );

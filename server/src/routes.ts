@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 
 import type { Config } from "./config.js";
+import { feeModelInfo } from "./feeModel.js";
 import type { ChannelQuery } from "./store.js";
 import type { Health } from "./types.js";
 
@@ -25,7 +26,9 @@ function healthPayload(config: Config, channelCount: number): Health {
     configured: {
       channel: Boolean(config.CHANNEL_CONTRACT),
       mpp: Boolean(config.MPP_SECRET_KEY),
+      feeRelay: Boolean(config.FEE_BUMP_SECRET_KEY),
     },
+    fee: feeModelInfo(config),
   };
 }
 

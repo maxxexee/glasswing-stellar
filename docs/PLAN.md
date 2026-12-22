@@ -42,6 +42,7 @@ chain.
   add new wallet debits.
 - Optional durable JSON spend ledger (`X402_SPEND_STORE_PATH`) with atomic replace.
 - On-chain hard cap: Soroban channel `max_amount`, fixed payee, fixed token.
+- Updated contract source: fixed `PolicyConfig` caps per payment, per fixed period, and per merchant, exact period state, session key expiry and revoke, delayed recovery, and operator fee accrual and sweep. The live testnet channel includes these fields.
 - Read-only `/api/x402/wallet` summary. The agent cannot raise its own limit.
 
 ### 2. Streaming layer
@@ -152,15 +153,16 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 | Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | Base x402 paywall for fixed price items, browser 402 quote and signed retry flow, x402 signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 86 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
+| Working product | 30 | Base x402 paywall for fixed price items, browser 402 quote and signed retry flow, merchant chat page with signed merchant records, x402 signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, fee model card, 95 server tests, 43 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
 | Innovation | 25 | Per-token and per-second MPP commitments plus x402 spend controls and an on-chain session budget. |
 | Market fit | 25 | AI agent operators paying inference providers with hard cost caps, metered by token or by second, and visible limits. |
-| Code quality | 20 | Pure core, typed boundaries, clippy clean, 86 server tests, slop check, limits docs, llms.txt. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, 95 server tests, slop check, limits and fee docs, llms.txt. |
 
 ## Milestones
 
 - [x] Repo, site copy for Stellar, dashboard, gateway skeleton.
 - [x] Channel contract fork with `max_amount` policy, 31 tests, clippy clean.
+- [x] Contract `PolicyConfig`: per-payment, fixed-period, merchant caps, session keys, recovery, fee accrual and sweep, 43 tests.
 - [x] Commitment encoder, session engine, SSE demo, walk away, budget cap, 29 tests.
 - [x] Stellar-native dashboard: channels, live terminal, meter, trace, receipt.
 - [x] Official x402 spend controls and agent wallet structure, 20 new server tests.
@@ -178,7 +180,11 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - [x] Paywall item purchase on chain, cumulative on the channel, with tx hash in the receipt
       and `PAYMENT-RESPONSE`.
 - [x] Success `PAYMENT-RESPONSE` trailer for the paid stream close.
-- [ ] Period-based on-chain spend permission to back the rolling window.
+- [x] Deploy the `PolicyConfig` channel to testnet at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED`.
+- [x] On-chain fixed-period spend permission in contract source, tests, and live channel.
+- [x] Realistic operator fee model in contract source, docs, and fee card.
+- [x] Fee-bump relay route.
+- [x] Signed merchant records and merchant chat delivery.
 - [x] Optional OpenAI-compatible model adapter (`MODEL_BASE_URL`, `MODEL_API_KEY`).
 - [x] Durable state file for settled sessions, receipts, rows, and channel total
       (`DEMO_STATE_PATH`).
@@ -192,8 +198,8 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 ## Testnet state
 
-- Channel contract: `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`.
-- Deposit 10 USDC, session budget `max_amount` 1 USDC, testnet USDC SAC.
+- Channel contract: `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` (deployed ledger 6383364, supersedes `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`).
+- Deposit 10 USDC, session budget `max_amount` 1 USDC, 25 bps fee to owner address, 1 USDC sweep threshold, 1 USDC per-payment, period, and merchant caps, recovery role, testnet USDC SAC.
 - Gateway variables `CHANNEL_CONTRACT`, `MERCHANT_ADDRESS`, `OWNER_ADDRESS`,
   `COMMITMENT_PUBLIC_KEY`, `MPP_SECRET_KEY`, `MERCHANT_SECRET_KEY` live in `server/.env`
   (gitignored).
@@ -214,8 +220,10 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
   extension.
 - Refund is contract-only. Contract tests cover `close_start` and `refund`; the gateway has
   no owner refund signing key or refund action and no live refund was run.
-- Rolling 24 hour wallet limit is off chain. Period-based on-chain spend permissions are
-  future work.
+- Rolling 24 hour wallet limit is off chain. The live contract adds fixed-period caps and period state.
+- The fee model is fixed in `PolicyConfig`. The live channel charges 25 bps to the owner
+  address, accrues fees in contract storage, and sweeps at 1 USDC. See `docs/FEES.md`.
+- Custom merchant records are in memory. The fee relay has no auth or rate limit.
 - The live model uses a free keyless OpenAI-compatible endpoint. The adapter supports keyed
   providers.
 - x402 scheme is custom to Glasswing.

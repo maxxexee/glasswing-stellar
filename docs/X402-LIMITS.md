@@ -261,6 +261,15 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 | `per_payment_cap`, `cumulative_cap`, `network_not_allowed`, `asset_not_allowed`, `payee_not_allowed`, `max_timeout_exceeded`, `wallet_not_configured` | 402 |
 | Other spend control errors (`reservation_not_found`, `configuration_invalid`, `ledger_capacity_exceeded`) | 402 when raised before the stream starts; logged and closed if raised mid-stream |
 
+## Fees
+
+Operator fee terms are documented in `docs/FEES.md`. Hosted default is 25 bps of settled
+merchant volume, accrued in the channel contract and swept at 1 USDC. Below the threshold,
+the accrued fee is waived on close or refund. The fee is paid by the funder outside the
+session `max_amount` and spending caps. The live channel charges 25 bps to the owner address,
+accrues fees in contract storage, and sweeps at 1 USDC. Below 1 USDC accrued fees are waived
+on close or refund.
+
 ## Limits
 
 - Scheme is custom to Glasswing (`glasswing-channel`) with `batch-settlement` settlement
@@ -268,8 +277,13 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 - Paywall success sets `PAYMENT-RESPONSE` with the receipt's `settlementMode`,
   transaction hash, and full receipt. The x402 paid stream sends its close settlement in the
   final SSE receipt and in a `PAYMENT-RESPONSE` HTTP trailer on a normal close.
-- Rolling budget is off chain in the gateway. The contract enforces session `max_amount`,
-  one payee, and one token.
+- Rolling budget is off chain in the gateway. The live channel contract enforces session
+  `max_amount`, one payee, and one token. The live channel adds fixed-period, per-payment,
+  and per-merchant caps, session key expiry and revoke, delayed recovery, and operator fee
+  accrual and sweep.
+- Merchant records and chat: signed records live in memory and reset on restart. Chat runs
+  the real 402 quote, demo wallet proof, and signed retry flow. Fee relay route accepts one
+  Soroban contract call and has no auth or rate limit in this build.
 - The gateway signs payee settlements only. Contract tests cover owner `close_start` and
   `refund`; the gateway has no owner refund signing key or refund action, and no live refund
   was run.

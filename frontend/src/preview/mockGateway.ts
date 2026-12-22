@@ -24,6 +24,7 @@ import {
   type ChannelApiDeps,
 } from "./channelApi.js";
 import { headerValue, jsonResponse } from "./http.js";
+import { handleMerchantMock } from "./merchantMock.js";
 import {
   PRESETS,
   PRESET_SECONDS,
@@ -88,7 +89,6 @@ const sessions = new Map<string, PreviewSession>();
 const rows: StreamRow[] = [];
 const wallet = createPreviewWallet(BUDGET_UNITS, PROVIDER, COMMITMENT_KEY);
 let latestSessionId: string | null = null;
-let installed = false;
 const channelCreatedAt = new Date(Date.now() - 18 * 60_000).toISOString();
 
 function buildReceipt(session: PreviewSession, outcome: SessionOutcome): SessionReceipt {
@@ -343,7 +343,14 @@ function health(): Health {
     token: { code: "USDC", contract: null, decimals: DECIMALS },
     pricePerTokenUsdc: PRICE_USDC,
     channelCount: 1,
-    configured: { channel: false, mpp: false },
+    configured: { channel: false, mpp: false, feeRelay: false },
+    fee: {
+      bps: 25,
+      sweepMinUsdc: "1",
+      recipientConfigured: true,
+      hosted: true,
+      note: "Preview fee model: 25 bps accrues in the channel contract, sweeps at 1 USDC, and is waived below that threshold on close.",
+    },
   };
 }
 
@@ -428,7 +435,7 @@ function sseResponse(challenge: ChallengeEvent, signal?: AbortSignal): Response 
   });
 }
 
-function handleApi(url: URL, init?: RequestInit): Response {
+export async function handleApi(url: URL, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? "GET").toUpperCase();
   const path = url.pathname;
 
@@ -448,6 +455,8 @@ function handleApi(url: URL, init?: RequestInit): Response {
     return previewItemProof(init?.body, paywallDeps());
   }
   if (method === "GET" && path === "/api/x402/wallet") return jsonResponse(wallet.view());
+  const merchantResponse = await handleMerchantMock(method, path, init, paywallDeps());
+  if (merchantResponse) return merchantResponse;
   const channelResponse = handleChannelApi(method, path, url, channelDeps());
   if (channelResponse) return channelResponse;
 
@@ -479,19 +488,4 @@ function handleApi(url: URL, init?: RequestInit): Response {
   }
 
   return jsonResponse({ code: "not_found", message: "This preview has no such route." }, 404);
-}
-
-export function installPreviewGateway(): void {
-  if (installed) return;
-  installed = true;
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const raw =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (raw.startsWith("/api/") || raw.includes("/api/")) {
-      const url = new URL(raw, "http://preview.local");
-      return handleApi(url, init);
-    }
-    return nativeFetch(input, init);
-  };
 }

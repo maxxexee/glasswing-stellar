@@ -9,13 +9,15 @@
 //! > [!WARNING]
 //! > **The contracts in this repository have not been audited.**
 //!
-//! ## Session budget
+//! ## Session budget and policy
 //!
-//! This fork of `stellar-experimental/one-way-channel` adds a session budget.
-//! The deployer sets `max_amount` when opening the channel and it cannot change.
-//! `settle` and `close` reject any commitment above `max_amount` with
-//! [`Error::CommitmentExceedsBudget`]. `max_amount` is independent from the
-//! deposit, so the funder can top up without raising the agent's limit.
+//! This fork of `stellar-experimental/one-way-channel` adds a session budget and
+//! an on-chain spending policy. The deployer fixes `max_amount` and the policy
+//! config when opening the channel. `settle` and `close` enforce the per-payment
+//! cap, fixed-period cap, merchant cap, session key expiry, and session key
+//! revoke. The fee rate, fee address, and sweep threshold are also fixed at
+//! open. Fees accrue in the contract and sweep once they reach the threshold.
+//! A scheduled recovery address can claim ownership after a fixed ledger delay.
 //!
 //! ## Participants
 //!
@@ -67,7 +69,7 @@
 //! | `__constructor` | Open a channel with an initial deposit. Callable by the deployer, authorized by the funder. |
 //! | `top_up` | Deposit additional tokens into the channel. |
 //! | `settle` | Withdraw funds using a signed commitment without closing the channel. |
-//! | `close` | Close the channel using a signed commitment, withdrawing funds to the recipient. Automatically attempts to refund the funder. |
+//! | `close` | Close the channel using a signed commitment, withdrawing funds to the recipient. Automatically tries to refund the funder. |
 //! | `close_start` | Begin closing the channel, effective after a waiting period. |
 //! | `refund` | Refund the remaining balance to the funder after the close is effective. |
 //!
@@ -145,7 +147,7 @@
 //! already been withdrawn. If the commitment amount is less than or equal
 //! to what has already been withdrawn, no transfer occurs.
 //!
-//! Settlement is optional. The recipient does not need to settle at all —
+//! Settlement is optional. The recipient does not need to settle at all.
 //! [`Contract::close`] will also settle any unsettled amount. The recipient
 //! may choose to settle periodically to receive funds without closing the
 //! channel.
@@ -168,7 +170,7 @@
 //! ### 5. Close Start
 //!
 //! The funder calls [`Contract::close_start`] to begin closing the channel.
-//! The close does not take effect immediately — there is a waiting period of
+//! The close does not take effect immediately. There is a waiting period of
 //! `refund_waiting_period` ledgers.
 //!
 //! The recipient can still call [`Contract::settle`] or [`Contract::close`]
@@ -220,6 +222,16 @@ pub enum Error {
     RefundWaitingPeriodNotElapsed = 3,
     AlreadyClosed = 4,
     CommitmentExceedsBudget = 5,
+    PerPaymentCapExceeded = 6,
+    PeriodCapExceeded = 7,
+    MerchantCapExceeded = 8,
+    SessionExpired = 9,
+    SessionRevoked = 10,
+    InvalidPolicy = 11,
+    InsufficientBalanceForFee = 12,
+    NoRecoveryRole = 13,
+    RecoveryNotStarted = 14,
+    RecoveryDelayNotElapsed = 15,
 }
 
 #[contracttype]
@@ -232,6 +244,28 @@ pub enum DataKey {
     WithdrawnAmount,
     CloseEffectiveAtLedger,
     MaxAmount,
+    Policy,
+    AccruedFee,
+    PeriodBucket,
+    PeriodSpent,
+    MerchantPaid,
+    SessionRevoked,
+    RecoveryEffectiveAtLedger,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyConfig {
+    pub fee_bps: u32,
+    pub fee_address: Option<Address>,
+    pub fee_sweep_min: i128,
+    pub per_payment_cap: i128,
+    pub period_cap: i128,
+    pub period_duration_seconds: u64,
+    pub merchant_cap: i128,
+    pub session_expires_at_ledger: u32,
+    pub recovery: Option<Address>,
+    pub recovery_delay_ledgers: u32,
 }
 
 #[contracttype]
@@ -260,11 +294,25 @@ impl Commitment {
 
     fn verify(self, sig: &BytesN<64>) {
         let env = self.channel.env().clone();
+        let revoked: bool = env
+            .storage()
+            .instance()
+            .get(&DataKey::SessionRevoked)
+            .unwrap_or(false);
+        assert_with_error!(&env, !revoked, Error::SessionRevoked);
+        let policy = Contract::policy(&env);
+        if policy.session_expires_at_ledger != 0 {
+            assert_with_error!(
+                &env,
+                env.ledger().sequence() < policy.session_expires_at_ledger,
+                Error::SessionExpired
+            );
+        }
         let commitment_key: BytesN<32> = env
             .storage()
             .instance()
             .get(&DataKey::CommitmentKey)
-            .unwrap();
+            .expect("commitment key set in constructor");
         let payload = self.to_bytes();
         env.crypto().ed25519_verify(&commitment_key, &payload, sig);
     }
@@ -301,7 +349,8 @@ impl Contract {
     /// - `from`: required.
     /// `max_amount` is the session budget: the highest cumulative commitment
     /// that `settle` or `close` will accept. It is fixed at deploy and is
-    /// independent from the deposit.
+    /// independent from the deposit. `policy` fixes the per-payment cap,
+    /// period cap, merchant cap, fee terms, session expiry, and recovery role.
     ///
     /// # Auth
     /// - `from`: required.
@@ -314,9 +363,11 @@ impl Contract {
         amount: i128,
         max_amount: i128,
         refund_waiting_period: u32,
+        policy: PolicyConfig,
     ) {
         assert_with_error!(env, amount >= 0, Error::NegativeAmount);
         assert_with_error!(env, max_amount >= 0, Error::NegativeAmount);
+        Self::validate_policy(env, &policy, &from, &to);
 
         // Store channel configuration.
         env.storage().instance().set(&DataKey::Token, &token);
@@ -331,6 +382,14 @@ impl Contract {
         env.storage()
             .instance()
             .set(&DataKey::RefundWaitingPeriod, &refund_waiting_period);
+        env.storage().instance().set(&DataKey::Policy, &policy);
+        env.storage().instance().set(&DataKey::AccruedFee, &0i128);
+        env.storage().instance().set(&DataKey::PeriodBucket, &0u64);
+        env.storage().instance().set(&DataKey::PeriodSpent, &0i128);
+        env.storage().instance().set(&DataKey::MerchantPaid, &0i128);
+        env.storage()
+            .instance()
+            .set(&DataKey::SessionRevoked, &false);
 
         // Deposit initial funds.
         Self::top_up(env, amount);
@@ -344,6 +403,7 @@ impl Contract {
             max_amount,
             refund_waiting_period,
         });
+        env.events().publish_event(&event::PolicySet { policy });
     }
 
     /// Top up the channel by transferring the amount of the channels token from the funder (from
@@ -373,7 +433,10 @@ impl Contract {
     /// # Auth
     /// None.
     pub fn token(env: &Env) -> Address {
-        env.storage().instance().get(&DataKey::Token).unwrap()
+        env.storage()
+            .instance()
+            .get(&DataKey::Token)
+            .expect("token set in constructor")
     }
 
     /// Returns the funder address.
@@ -383,7 +446,10 @@ impl Contract {
     /// # Auth
     /// None.
     pub fn from(env: &Env) -> Address {
-        env.storage().instance().get(&DataKey::From).unwrap()
+        env.storage()
+            .instance()
+            .get(&DataKey::From)
+            .expect("funder set in constructor")
     }
 
     /// Returns the recipient address.
@@ -393,7 +459,10 @@ impl Contract {
     /// # Auth
     /// None.
     pub fn to(env: &Env) -> Address {
-        env.storage().instance().get(&DataKey::To).unwrap()
+        env.storage()
+            .instance()
+            .get(&DataKey::To)
+            .expect("recipient set in constructor")
     }
 
     /// Returns the refund waiting period in ledgers.
@@ -406,7 +475,7 @@ impl Contract {
         env.storage()
             .instance()
             .get(&DataKey::RefundWaitingPeriod)
-            .unwrap()
+            .expect("refund period set in constructor")
     }
 
     /// Returns the session budget: the highest cumulative commitment that
@@ -512,17 +581,7 @@ impl Contract {
         let to = Self::to(env);
         to.require_auth();
         Commitment::new(env.current_contract_address(), amount).verify(&sig);
-
-        // Transfer only the difference from what has already been withdrawn.
-        let payout = amount - Self::withdrawn(env);
-        if payout > 0 {
-            env.storage()
-                .instance()
-                .set(&DataKey::WithdrawnAmount, &amount);
-            Self::token_client(env).transfer(&env.current_contract_address(), &to, &payout);
-            env.events()
-                .publish_event(&event::Withdraw { to, amount: payout });
-        }
+        Self::apply_payout(env, amount, false);
     }
 
     /// Close the channel using a signed commitment, withdrawing funds to the
@@ -556,17 +615,7 @@ impl Contract {
         let to = Self::to(env);
         to.require_auth();
         Commitment::new(env.current_contract_address(), amount).verify(&sig);
-
-        // Transfer only the difference from what has already been withdrawn.
-        let payout = amount - Self::withdrawn(env);
-        if payout > 0 {
-            env.storage()
-                .instance()
-                .set(&DataKey::WithdrawnAmount, &amount);
-            Self::token_client(env).transfer(&env.current_contract_address(), &to, &payout);
-            env.events()
-                .publish_event(&event::Withdraw { to, amount: payout });
-        }
+        Self::apply_payout(env, amount, true);
 
         // Mark the channel as closed immediately if not already closed, or
         // resolve a pending close_start by setting the effective ledger to now.
@@ -644,7 +693,7 @@ impl Contract {
     /// Refund the remaining balance to the funder after the close is effective.
     ///
     /// Can be called multiple times. This is useful if the funder accidentally
-    /// deposits additional funds after closing — they can call refund
+    /// deposits additional funds after closing. They can call refund
     /// again to reclaim the additional balance.
     ///
     /// Callable by the funder (from), after the close effective_at_ledger has
@@ -662,6 +711,7 @@ impl Contract {
         // Verify the funder.
         let from = Self::from(env);
         from.require_auth();
+        Self::finish_fee_on_close(env);
 
         // Transfer the remaining balance to the funder.
         let tc = Self::token_client(env);
@@ -675,6 +725,193 @@ impl Contract {
         }
         Ok(())
     }
+
+    /// Rotates the agent session key and sets its expiry ledger. Zero means no expiry.
+    /// Existing commitments signed by the old key stop working immediately.
+    ///
+    /// Callable by the funder (from).
+    pub fn rotate_session_key(env: &Env, new_key: BytesN<32>, expires_at_ledger: u32) {
+        let from = Self::from(env);
+        from.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::CommitmentKey, &new_key);
+        let mut policy = Self::policy(env);
+        policy.session_expires_at_ledger = expires_at_ledger;
+        env.storage().instance().set(&DataKey::Policy, &policy);
+        env.storage()
+            .instance()
+            .set(&DataKey::SessionRevoked, &false);
+        env.events().publish_event(&event::SessionKeyRotated {
+            commitment_key: new_key,
+            expires_at_ledger,
+        });
+    }
+
+    /// Revokes the current agent session key until the funder rotates it.
+    ///
+    /// Callable by the funder (from).
+    pub fn revoke_session_key(env: &Env) {
+        let from = Self::from(env);
+        from.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::SessionRevoked, &true);
+        env.events().publish_event(&event::SessionKeyRevoked {
+            revoked_at_ledger: env.ledger().sequence(),
+        });
+    }
+
+    /// Starts the delayed recovery handoff. The recovery address becomes the
+    /// funder after `recovery_delay_ledgers` ledgers, unless the current funder cancels it.
+    ///
+    /// Callable by the recovery address.
+    pub fn recovery_start(env: &Env) -> Result<(), Error> {
+        let policy = Self::policy(env);
+        let recovery = policy.recovery.ok_or(Error::NoRecoveryRole)?;
+        recovery.require_auth();
+        let effective_at_ledger = env
+            .ledger()
+            .sequence()
+            .saturating_add(policy.recovery_delay_ledgers);
+        env.storage()
+            .instance()
+            .set(&DataKey::RecoveryEffectiveAtLedger, &effective_at_ledger);
+        env.events().publish_event(&event::RecoveryStarted {
+            effective_at_ledger,
+        });
+        Ok(())
+    }
+
+    /// Completes the recovery handoff after the delay and makes the recovery
+    /// address the new funder. The old funder loses refund and admin rights.
+    ///
+    /// Callable by the recovery address.
+    pub fn recovery_claim(env: &Env) -> Result<(), Error> {
+        let policy = Self::policy(env);
+        let recovery = policy.recovery.ok_or(Error::NoRecoveryRole)?;
+        recovery.require_auth();
+        let effective_at_ledger =
+            Self::recovery_effective_at_ledger(env).ok_or(Error::RecoveryNotStarted)?;
+        if env.ledger().sequence() < effective_at_ledger {
+            return Err(Error::RecoveryDelayNotElapsed);
+        }
+        env.storage().instance().set(&DataKey::From, &recovery);
+        env.storage()
+            .instance()
+            .remove(&DataKey::RecoveryEffectiveAtLedger);
+        env.events()
+            .publish_event(&event::RecoveryClaimed { from: recovery });
+        Ok(())
+    }
+
+    /// Cancels a pending recovery handoff before it is claimed.
+    ///
+    /// Callable by the current funder (from).
+    pub fn recovery_cancel(env: &Env) {
+        let from = Self::from(env);
+        from.require_auth();
+        env.storage()
+            .instance()
+            .remove(&DataKey::RecoveryEffectiveAtLedger);
+    }
+
+    /// Returns the fixed spending and fee policy.
+    pub fn policy(env: &Env) -> PolicyConfig {
+        env.storage()
+            .instance()
+            .get(&DataKey::Policy)
+            .expect("policy is set in the constructor")
+    }
+
+    pub fn fee_bps(env: &Env) -> u32 {
+        Self::policy(env).fee_bps
+    }
+
+    pub fn fee_address(env: &Env) -> Option<Address> {
+        Self::policy(env).fee_address
+    }
+
+    pub fn fee_sweep_min(env: &Env) -> i128 {
+        Self::policy(env).fee_sweep_min
+    }
+
+    pub fn accrued_fee(env: &Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::AccruedFee)
+            .unwrap_or(0)
+    }
+
+    pub fn per_payment_cap(env: &Env) -> i128 {
+        Self::policy(env).per_payment_cap
+    }
+
+    pub fn period_cap(env: &Env) -> i128 {
+        Self::policy(env).period_cap
+    }
+
+    pub fn period_duration_seconds(env: &Env) -> u64 {
+        Self::policy(env).period_duration_seconds
+    }
+
+    pub fn period_bucket(env: &Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::PeriodBucket)
+            .unwrap_or(0)
+    }
+
+    pub fn period_spent(env: &Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::PeriodSpent)
+            .unwrap_or(0)
+    }
+
+    pub fn merchant_cap(env: &Env) -> i128 {
+        Self::policy(env).merchant_cap
+    }
+
+    pub fn merchant_paid(env: &Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MerchantPaid)
+            .unwrap_or(0)
+    }
+
+    pub fn session_key(env: &Env) -> BytesN<32> {
+        env.storage()
+            .instance()
+            .get(&DataKey::CommitmentKey)
+            .expect("session key is set in the constructor")
+    }
+
+    pub fn session_expires_at_ledger(env: &Env) -> u32 {
+        Self::policy(env).session_expires_at_ledger
+    }
+
+    pub fn session_revoked(env: &Env) -> bool {
+        env.storage()
+            .instance()
+            .get(&DataKey::SessionRevoked)
+            .unwrap_or(false)
+    }
+
+    pub fn recovery(env: &Env) -> Option<Address> {
+        Self::policy(env).recovery
+    }
+
+    pub fn recovery_effective_at_ledger(env: &Env) -> Option<u32> {
+        env.storage()
+            .instance()
+            .get(&DataKey::RecoveryEffectiveAtLedger)
+    }
+
+    /// The fixed recipient is the one-entry allowlist. Returns true only for that payee.
+    pub fn is_allowed_payee(env: &Env, payee: Address) -> bool {
+        payee == Self::to(env)
+    }
 }
 
 impl Contract {
@@ -686,6 +923,173 @@ impl Contract {
         env.storage()
             .instance()
             .get(&DataKey::CloseEffectiveAtLedger)
+    }
+
+    fn validate_policy(env: &Env, policy: &PolicyConfig, from: &Address, to: &Address) {
+        assert_with_error!(env, policy.fee_bps <= 10_000, Error::InvalidPolicy);
+        assert_with_error!(env, policy.fee_sweep_min >= 0, Error::InvalidPolicy);
+        assert_with_error!(env, policy.per_payment_cap >= 0, Error::InvalidPolicy);
+        assert_with_error!(env, policy.period_cap >= 0, Error::InvalidPolicy);
+        assert_with_error!(env, policy.merchant_cap >= 0, Error::InvalidPolicy);
+        if policy.fee_bps > 0 {
+            assert_with_error!(env, policy.fee_address.is_some(), Error::InvalidPolicy);
+            if let Some(fee_address) = &policy.fee_address {
+                assert_with_error!(
+                    env,
+                    *fee_address != *to && *fee_address != env.current_contract_address(),
+                    Error::InvalidPolicy
+                );
+            }
+        }
+        if policy.period_cap > 0 {
+            assert_with_error!(
+                env,
+                policy.period_duration_seconds > 0,
+                Error::InvalidPolicy
+            );
+        }
+        if let Some(recovery) = &policy.recovery {
+            assert_with_error!(env, *recovery != *from, Error::InvalidPolicy);
+            assert_with_error!(env, policy.recovery_delay_ledgers > 0, Error::InvalidPolicy);
+        }
+    }
+
+    fn apply_payout(env: &Env, amount: i128, closing: bool) {
+        let withdrawn = Self::withdrawn(env);
+        let payout = amount - withdrawn;
+        if payout <= 0 {
+            if closing {
+                Self::finish_fee_on_close(env);
+            }
+            return;
+        }
+
+        let policy = Self::policy(env);
+        Self::check_caps(env, &policy, amount, payout);
+
+        let fee = if policy.fee_bps > 0 {
+            payout * (policy.fee_bps as i128) / 10_000
+        } else {
+            0
+        };
+        let accrued_after = Self::accrued_fee(env) + fee;
+        let can_sweep = policy.fee_address.is_some()
+            && policy.fee_sweep_min > 0
+            && accrued_after >= policy.fee_sweep_min;
+        let keep_accrued = !closing || can_sweep;
+        let needed = payout + if keep_accrued { accrued_after } else { 0 };
+        let balance = Self::token_client(env).balance(&env.current_contract_address());
+        if accrued_after > 0 {
+            assert_with_error!(env, balance >= needed, Error::InsufficientBalanceForFee);
+        }
+
+        env.storage()
+            .instance()
+            .set(&DataKey::WithdrawnAmount, &amount);
+        env.storage()
+            .instance()
+            .set(&DataKey::MerchantPaid, &amount);
+        Self::token_client(env).transfer(&env.current_contract_address(), Self::to(env), &payout);
+        env.events().publish_event(&event::Withdraw {
+            to: Self::to(env),
+            amount: payout,
+        });
+        env.storage()
+            .instance()
+            .set(&DataKey::AccruedFee, &accrued_after);
+        if fee > 0 {
+            env.events().publish_event(&event::FeeAccrued {
+                amount: fee,
+                accrued: accrued_after,
+            });
+        }
+        if can_sweep {
+            Self::sweep_fee(env, &policy, accrued_after);
+        } else if closing {
+            Self::waive_fee(env, accrued_after);
+        }
+    }
+
+    fn check_caps(env: &Env, policy: &PolicyConfig, amount: i128, payout: i128) {
+        if policy.per_payment_cap > 0 {
+            assert_with_error!(
+                env,
+                payout <= policy.per_payment_cap,
+                Error::PerPaymentCapExceeded
+            );
+        }
+        if policy.merchant_cap > 0 {
+            assert_with_error!(
+                env,
+                amount <= policy.merchant_cap,
+                Error::MerchantCapExceeded
+            );
+        }
+        if policy.period_cap == 0 {
+            return;
+        }
+        let bucket = env.ledger().timestamp() / policy.period_duration_seconds;
+        let stored_bucket: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PeriodBucket)
+            .unwrap_or(0);
+        let stored_spent: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PeriodSpent)
+            .unwrap_or(0);
+        let spent = if stored_bucket == bucket {
+            stored_spent
+        } else {
+            0
+        };
+        let new_spent = spent + payout;
+        assert_with_error!(
+            env,
+            new_spent <= policy.period_cap,
+            Error::PeriodCapExceeded
+        );
+        env.storage()
+            .instance()
+            .set(&DataKey::PeriodBucket, &bucket);
+        env.storage()
+            .instance()
+            .set(&DataKey::PeriodSpent, &new_spent);
+    }
+
+    fn finish_fee_on_close(env: &Env) {
+        let accrued = Self::accrued_fee(env);
+        if accrued <= 0 {
+            return;
+        }
+        let policy = Self::policy(env);
+        let can_sweep = policy.fee_address.is_some()
+            && policy.fee_sweep_min > 0
+            && accrued >= policy.fee_sweep_min;
+        if can_sweep {
+            let balance = Self::token_client(env).balance(&env.current_contract_address());
+            assert_with_error!(env, balance >= accrued, Error::InsufficientBalanceForFee);
+            Self::sweep_fee(env, &policy, accrued);
+        } else {
+            Self::waive_fee(env, accrued);
+        }
+    }
+
+    fn sweep_fee(env: &Env, policy: &PolicyConfig, accrued: i128) {
+        let fee_address = policy.fee_address.as_ref().expect("fee address is checked");
+        Self::token_client(env).transfer(&env.current_contract_address(), fee_address, &accrued);
+        env.storage().instance().set(&DataKey::AccruedFee, &0i128);
+        env.events().publish_event(&event::FeeSwept {
+            fee_address: fee_address.clone(),
+            amount: accrued,
+        });
+    }
+
+    fn waive_fee(env: &Env, accrued: i128) {
+        env.storage().instance().set(&DataKey::AccruedFee, &0i128);
+        env.events()
+            .publish_event(&event::FeeWaived { amount: accrued });
     }
 }
 

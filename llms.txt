@@ -15,16 +15,17 @@ real limits".
 - Pay once: https://glasswing.run/app/#/paywall
 - Sign in: https://glasswing.run/signin.html
 - API health: https://glasswing-stellar-api.brimble.app/api/health
-- Contract: https://stellar.expert/explorer/testnet/contract/CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT
+- Contract: https://stellar.expert/explorer/testnet/contract/CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED
 - BUIDL page copy: https://github.com/maxxexee/glasswing-stellar/blob/main/docs/BUIDL.md
 
 ## What works now (verified 2026-12-22)
 
 - Soroban channel contract in `contracts/glasswing-channel` with a `max_amount` session
-  budget. 31 cargo tests pass. Clippy clean. Deployed to testnet at
-  CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT (10 USDC deposit, 1 USDC max
-  budget). Unaudited.
-- Gateway in `server/`: Express + TypeScript. 86 Vitest tests pass in 13 files, typecheck
+  budget, policy caps, session key controls, recovery role, and operator fee accrual.
+  43 cargo tests pass. Clippy clean. Deployed to testnet at
+  CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED (10 USDC deposit, 1 USDC max
+  budget, 25 bps fee to owner, 1 USDC sweep, 1 USDC caps). Unaudited.
+- Gateway in `server/`: Express + TypeScript. 95 Vitest tests pass in 15 files, typecheck
   clean. `npm run check:live` passes against the deployed API with 3 Horizon-confirmed
   transactions.
   - Paywall: fixed price demo items at 0.002 USDC, 402 quote for the exact price, signed
@@ -78,6 +79,14 @@ real limits".
       With PAYMENT-SIGNATURE: verifies signed stellar-channel-open proof, wallet policy,
       and reservation, then returns SSE stream. No bearer session is required.
     GET /api/x402/wallet
+    GET /api/merchants
+      Verified merchant records.
+    POST /api/merchants
+      Register a merchant record with a pay-to address signature proof.
+    POST /api/chat
+      Match a merchant and deliver an item through the 402 quote and proof flow.
+    POST /api/relay/fee-bump
+      Sponsor one signed Soroban contract call with a Stellar fee-bump transaction.
       Read-only policy, rolling spend, pending holds, remaining budget, ledger rows.
       A bearer session adds identity and policy owner to the view only.
     GET /api/auth/challenge, POST /api/auth/verify, GET /api/auth/session, POST /api/auth/logout
@@ -105,10 +114,17 @@ real limits".
 - Settled sessions, receipts, rows, channel total, and the wallet ledger persist on the live
   deployment. Active streams live in memory and end on restart. On the first session after a
   restart the gateway reads the on-chain withdrawn total.
-- Rolling 24 hour wallet limits live off chain in the gateway. Period-based on-chain spend
-  permissions are future work.
+- Rolling 24 hour wallet limits live off chain in the gateway. The live contract adds
+  fixed-period caps, per-payment cap, merchant cap, session key expiry and revoke, delayed
+  recovery, and operator fee accrual and sweep.
+- Fee model: the live channel charges 25 bps to the owner address. Fees accrue in contract
+  storage, sweep at 1 USDC, and are waived below threshold on close or refund. Self-hosted
+  is 0 bps. See `docs/FEES.md`.
+- Merchant records are signed by the pay-to Stellar key. Chat delivery runs the real 402
+  quote, wallet proof, and signed retry flow. Custom merchant records are in memory. Fee
+  relay route wraps one signed Soroban contract call and has no auth or rate limit.
 - The gateway signs payee settlements only. The contract enforces session max_amount, payee,
-  token, and owner close_start and refund. Contract tests cover close_start and refund; the
+  token, policy caps, fee terms, and owner close_start and refund. Contract tests cover close_start and refund; the
   gateway has no owner refund signing key or refund action, and no live refund has been run.
 - The x402 scheme glasswing-channel is custom to Glasswing. A standard x402 Stellar client
   needs custom scheme registration for it.

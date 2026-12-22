@@ -1,8 +1,10 @@
 import type {
   ChannelSummary,
   ChannelView,
+  ChatResponse,
   DemoInfo,
   Health,
+  MerchantRecord,
   PaywallInfo,
   PaywallPurchase,
   PaywallReceipt,
@@ -174,6 +176,9 @@ export const api = {
   demo: () => request<DemoInfo>("/api/demo"),
   paywall: () => request<PaywallInfo>("/api/x402/items"),
   buyItem,
+  merchants: () => request<{ merchants: MerchantRecord[] }>("/api/merchants"),
+  chat: (message: string) =>
+    request<ChatResponse>("/api/chat", "POST", { message }),
   walletLimits: () => request<WalletLimits>("/api/x402/wallet"),
   settleSession: (id: string) =>
     request<{ receipt: SessionReceipt }>(

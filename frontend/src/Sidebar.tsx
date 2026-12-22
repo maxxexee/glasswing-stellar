@@ -10,7 +10,15 @@ type SidebarProps = {
   network?: string;
 };
 
-function NavIcon({ kind }: { kind: "channels" | "terminal" | "paywall" }) {
+function NavIcon({ kind }: { kind: "channels" | "terminal" | "paywall" | "chat" }) {
+  if (kind === "chat") {
+    return (
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2v-2H2.5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z" strokeLinejoin="round" />
+        <path d="M5 6.5h6M5 8.8h4" strokeLinecap="round" />
+      </svg>
+    );
+  }
   if (kind === "paywall") {
     return (
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -80,6 +88,7 @@ export function Sidebar({ channels, loading, active, network }: SidebarProps) {
   const onChannels = active.name === "channels";
   const onTerminal = active.name === "terminal";
   const onPaywall = active.name === "paywall";
+  const onChat = active.name === "chat";
   return (
     <aside className="sidebar">
       <div>
@@ -115,6 +124,14 @@ export function Sidebar({ channels, loading, active, network }: SidebarProps) {
           >
             <span><NavIcon kind="terminal" />Try a stream</span>
             <span className="nav-tag">demo</span>
+          </a>
+          <a
+            className={`nav-item${onChat ? " active" : ""}`}
+            href="#/chat"
+            aria-current={onChat ? "page" : undefined}
+          >
+            <span><NavIcon kind="chat" />Merchant chat</span>
+            <span className="nav-tag">new</span>
           </a>
         </nav>
 

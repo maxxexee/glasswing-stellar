@@ -1,6 +1,6 @@
 /** Preview paywall handlers: x402 item quote, demo-wallet proof, and paid delivery. */
 
-import type { PaywallInfo, PaywallReceipt, StreamRow } from "../api/types.js";
+import type { PaywallInfo, PaywallPurchase, PaywallReceipt, StreamRow } from "../api/types.js";
 import { jsonResponse } from "./http.js";
 import { ITEM_PRICE_USDC, ITEM_UNITS, PAYWALL_ITEMS } from "./paywallItems.js";
 import { formatUnits } from "./units.js";
@@ -238,4 +238,35 @@ export function previewItemPurchase(
       }),
     },
   });
+}
+
+/** Runs the preview 402 quote, proof, and paid purchase path for the chat demo. */
+export async function previewChatPurchase(deps: PaywallDeps): Promise<PaywallPurchase | null> {
+  const item = PAYWALL_ITEMS.find((entry) => entry.id === "mpp-flow");
+  if (!item) return null;
+  const quote = previewItemQuote(item.id, deps);
+  const required = decodeBase64Json(quote.headers.get("PAYMENT-REQUIRED") ?? "") as {
+    accepts?: Array<{ extra?: { paymentId?: unknown } }>;
+  } | null;
+  const paymentId = required?.accepts?.[0]?.extra?.paymentId;
+  if (typeof paymentId !== "string") return null;
+  const proofResponse = previewItemProof(JSON.stringify({ itemId: item.id, paymentId }), deps);
+  const proof = (await proofResponse.json()) as { paymentSignature?: unknown };
+  if (typeof proof.paymentSignature !== "string") return null;
+  const paid = previewItemPurchase(item.id, proof.paymentSignature, deps);
+  const header = decodeBase64Json(paid.headers.get("PAYMENT-RESPONSE") ?? "") as {
+    receipt?: PaywallReceipt;
+  } | null;
+  if (!header?.receipt) return null;
+  return {
+    item: {
+      id: item.id,
+      label: item.label,
+      detail: item.detail,
+      mimeType: item.mimeType,
+      priceUsdc: ITEM_PRICE_USDC,
+    },
+    receipt: header.receipt,
+    content: await paid.text(),
+  };
 }

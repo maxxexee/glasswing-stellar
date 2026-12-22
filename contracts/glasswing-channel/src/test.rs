@@ -7,11 +7,13 @@ use soroban_sdk::{
     xdr, Address, BytesN, Env, IntoVal, Symbol,
 };
 
-use crate::{Commitment, Contract, ContractClient, Error};
+use crate::{Commitment, Contract, ContractClient, Error, PolicyConfig};
 
 fn has_event_type(env: &Env, contract: &Address, event_name: &str) -> bool {
     let events = env.events().all().filter_by_contract(contract);
-    let target = xdr::ScVal::Symbol(xdr::ScSymbol(event_name.try_into().unwrap()));
+    let target = xdr::ScVal::Symbol(xdr::ScSymbol(
+        event_name.try_into().expect("event topic fits symbol"),
+    ));
     events.events().iter().any(|e| match &e.body {
         xdr::ContractEventBody::V0(body) => body.topics.first() == Some(&target),
     })
@@ -40,6 +42,21 @@ fn create_token<'a>(env: &Env) -> (Address, TokenClient<'a>, StellarAssetClient<
     )
 }
 
+fn baseline_policy() -> PolicyConfig {
+    PolicyConfig {
+        fee_bps: 0,
+        fee_address: None,
+        fee_sweep_min: 0,
+        per_payment_cap: 0,
+        period_cap: 0,
+        period_duration_seconds: 0,
+        merchant_cap: 0,
+        session_expires_at_ledger: 0,
+        recovery: None,
+        recovery_delay_ledgers: 0,
+    }
+}
+
 /// Settle transfers the committed amount from the channel to the recipient
 /// without closing the channel.
 #[test]
@@ -66,6 +83,7 @@ fn test_settle() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -104,6 +122,7 @@ fn test_settle_incremental() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -114,7 +133,7 @@ fn test_settle_incremental() {
     assert_eq!(token.balance(&to), 200);
     assert_eq!(client.withdrawn(), 200);
 
-    // Settle 300 total — only 100 more transferred.
+    // Settle 300 total. only 100 more transferred.
     let sig2 = Commitment::new(channel_id.clone(), 300).sign(&auth_key);
     client.settle(&300, &sig2);
     assert_eq!(token.balance(&to), 300);
@@ -148,6 +167,7 @@ fn test_settle_older_commitment_no_op() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -157,7 +177,7 @@ fn test_settle_older_commitment_no_op() {
     client.settle(&300, &sig1);
     assert_eq!(token.balance(&to), 300);
 
-    // Use an older commitment for 200 — no additional transfer.
+    // Use an older commitment for 200. no additional transfer.
     let sig2 = Commitment::new(channel_id.clone(), 200).sign(&auth_key);
     client.settle(&200, &sig2);
     assert_eq!(token.balance(&to), 300);
@@ -190,6 +210,7 @@ fn test_close_after_settle() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -199,7 +220,7 @@ fn test_close_after_settle() {
     client.settle(&200, &sig1);
     assert_eq!(token.balance(&to), 200);
 
-    // Close with 500 — only 300 more transferred, remainder refunded to funder.
+    // Close with 500. only 300 more transferred, remainder refunded to funder.
     let sig2 = Commitment::new(channel_id.clone(), 500).sign(&auth_key);
     client.close(&500, &sig2);
     assert_eq!(token.balance(&to), 500);
@@ -234,6 +255,7 @@ fn test_close() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -273,6 +295,7 @@ fn test_close_start_and_refund() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -313,6 +336,7 @@ fn test_refund_too_early() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -348,6 +372,7 @@ fn test_refund_before_close_start_fails() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -383,6 +408,7 @@ fn test_close_during_close_start() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -426,13 +452,14 @@ fn test_settle_during_close_start() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
 
     client.close_start();
 
-    // Settle during the waiting period — does not close the channel.
+    // Settle during the waiting period. does not close the channel.
     let sig = Commitment::new(channel_id.clone(), 200).sign(&auth_key);
     client.settle(&200, &sig);
     assert_eq!(token.balance(&to), 200);
@@ -475,6 +502,7 @@ fn test_settle_after_close_start_effective() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -519,6 +547,7 @@ fn test_invalid_signature() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -555,6 +584,7 @@ fn test_close_after_close_start_effective() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -598,6 +628,7 @@ fn test_top_up_after_creation() {
             300i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -635,6 +666,7 @@ fn test_close_zero_amount() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -673,6 +705,7 @@ fn test_close_full_balance_no_refund_event() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -711,6 +744,7 @@ fn test_close_start_resets_waiting_period() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -763,6 +797,7 @@ fn test_refund_twice() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -806,6 +841,7 @@ fn test_top_up_zero() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -853,6 +889,7 @@ fn test_open_zero_amount() {
             0i128,
             0i128,
             100u32,
+            baseline_policy(),
         ),
     );
     assert_eq!(
@@ -870,7 +907,8 @@ fn test_open_zero_amount() {
                         to.clone(),
                         0i128,
                         0i128,
-                        100u32
+                        100u32,
+                        baseline_policy()
                     )
                         .into_val(&env),
                 )),
@@ -908,6 +946,7 @@ fn test_refund_at_exact_effective_ledger() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -949,6 +988,7 @@ fn test_close_start_fails_after_effective() {
             500i128,
             500i128,
             refund_waiting_period,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -988,6 +1028,7 @@ fn test_close_start_fails_after_close() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -1024,6 +1065,7 @@ fn test_refund_after_close() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -1062,6 +1104,7 @@ fn test_close_twice() {
             500i128,
             500i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -1109,6 +1152,7 @@ fn test_close_amount_exceeds_balance() {
             500i128,
             600i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(&env, &channel_id);
@@ -1139,6 +1183,7 @@ fn open_with_budget<'a>(
             500i128,
             300i128,
             100u32,
+            baseline_policy(),
         ),
     );
     let client = ContractClient::new(env, &channel_id);
@@ -1248,4 +1293,334 @@ fn test_commitment_from_other_channel_is_rejected() {
     assert_eq!(token.balance(&to), 0);
     assert_eq!(client.balance(), 500);
     assert_eq!(channel_id, client.address);
+}
+
+fn test_policy() -> PolicyConfig {
+    baseline_policy()
+}
+
+struct PolicyFixture<'a> {
+    channel_id: Address,
+    token: TokenClient<'a>,
+    client: ContractClient<'a>,
+    funder: Address,
+    to: Address,
+    key: SigningKey,
+}
+
+fn open_policy<'a>(
+    env: &'a Env,
+    policy: PolicyConfig,
+    deposit: i128,
+    max_amount: i128,
+) -> PolicyFixture<'a> {
+    env.mock_all_auths();
+    let key = SigningKey::from_bytes(&[70u8; 32]);
+    let pubkey = BytesN::from_array(env, &key.verifying_key().to_bytes());
+    let to = Address::generate(env);
+    let funder = Address::generate(env);
+    let (token_addr, token, asset_admin) = create_token(env);
+    asset_admin.mint(&funder, &deposit);
+    let channel_id = env.register(
+        Contract,
+        (
+            token_addr,
+            funder.clone(),
+            pubkey,
+            to.clone(),
+            deposit,
+            max_amount,
+            100u32,
+            policy,
+        ),
+    );
+    let client = ContractClient::new(env, &channel_id);
+    PolicyFixture {
+        channel_id,
+        token,
+        client,
+        funder,
+        to,
+        key,
+    }
+}
+
+fn fee_policy(fee_bps: u32, fee_address: Address, sweep_min: i128) -> PolicyConfig {
+    PolicyConfig {
+        fee_bps,
+        fee_address: Some(fee_address),
+        fee_sweep_min: sweep_min,
+        ..test_policy()
+    }
+}
+
+fn cap_error(error: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(error as u32)
+}
+
+/// The fee accrues in the contract when it is below the sweep threshold.
+#[test]
+fn test_fee_accrues_below_threshold() {
+    let env = Env::default();
+    let fee_address = Address::generate(&env);
+    let f = open_policy(&env, fee_policy(100, fee_address.clone(), 1000), 1000, 1000);
+
+    let sig = Commitment::new(f.channel_id.clone(), 200).sign(&f.key);
+    f.client.settle(&200, &sig);
+
+    assert_eq!(f.token.balance(&f.to), 200);
+    assert_eq!(f.token.balance(&fee_address), 0);
+    assert_eq!(f.client.accrued_fee(), 2);
+    assert_eq!(f.client.balance(), 800);
+}
+
+/// Accrued fees sweep once they reach the configured minimum.
+#[test]
+fn test_fee_sweeps_at_threshold() {
+    let env = Env::default();
+    let fee_address = Address::generate(&env);
+    let f = open_policy(&env, fee_policy(1000, fee_address.clone(), 100), 1200, 1000);
+
+    let sig_one = Commitment::new(f.channel_id.clone(), 500).sign(&f.key);
+    f.client.settle(&500, &sig_one);
+    assert_eq!(f.client.accrued_fee(), 50);
+    assert_eq!(f.token.balance(&fee_address), 0);
+
+    let sig_two = Commitment::new(f.channel_id.clone(), 1000).sign(&f.key);
+    f.client.settle(&1000, &sig_two);
+    assert_eq!(f.token.balance(&fee_address), 100);
+    assert_eq!(f.client.accrued_fee(), 0);
+    assert_eq!(f.client.balance(), 100);
+}
+
+/// Closing waives a below-threshold fee and refunds the remainder.
+#[test]
+fn test_fee_waived_on_close() {
+    let env = Env::default();
+    let fee_address = Address::generate(&env);
+    let f = open_policy(&env, fee_policy(100, fee_address.clone(), 1000), 1000, 1000);
+
+    let sig_one = Commitment::new(f.channel_id.clone(), 500).sign(&f.key);
+    f.client.settle(&500, &sig_one);
+    assert_eq!(f.client.accrued_fee(), 5);
+
+    let sig_two = Commitment::new(f.channel_id.clone(), 1000).sign(&f.key);
+    f.client.close(&1000, &sig_two);
+    assert_eq!(f.token.balance(&fee_address), 0);
+    assert_eq!(f.client.accrued_fee(), 0);
+    assert_eq!(f.token.balance(&f.funder), 0);
+}
+
+/// Refunding an overdue channel also waives a below-threshold fee.
+#[test]
+fn test_fee_waived_on_refund() {
+    let env = Env::default();
+    let fee_address = Address::generate(&env);
+    let f = open_policy(&env, fee_policy(100, fee_address.clone(), 1000), 1000, 1000);
+
+    let sig = Commitment::new(f.channel_id.clone(), 500).sign(&f.key);
+    f.client.settle(&500, &sig);
+    f.client.close_start();
+    env.ledger().with_mut(|li| li.sequence_number += 101);
+    f.client.refund();
+
+    assert_eq!(f.token.balance(&fee_address), 0);
+    assert_eq!(f.client.accrued_fee(), 0);
+    assert_eq!(f.token.balance(&f.funder), 500);
+}
+
+/// A payout above the per-payment cap is rejected and the state stays unchanged.
+#[test]
+fn test_per_payment_cap_rejected() {
+    let env = Env::default();
+    let policy = PolicyConfig {
+        per_payment_cap: 300,
+        ..test_policy()
+    };
+    let f = open_policy(&env, policy, 1000, 1000);
+
+    let sig_one = Commitment::new(f.channel_id.clone(), 300).sign(&f.key);
+    f.client.settle(&300, &sig_one);
+
+    let sig_two = Commitment::new(f.channel_id.clone(), 601).sign(&f.key);
+    let result = f.client.try_settle(&601, &sig_two);
+    assert_eq!(result, Err(Ok(cap_error(Error::PerPaymentCapExceeded))));
+    assert_eq!(f.client.withdrawn(), 300);
+}
+
+/// The fixed period cap resets on a new time bucket and rejects overflow.
+#[test]
+fn test_period_cap_and_fixed_bucket() {
+    let env = Env::default();
+    let policy = PolicyConfig {
+        period_cap: 500,
+        period_duration_seconds: 100,
+        ..test_policy()
+    };
+    let f = open_policy(&env, policy, 2000, 2000);
+    env.ledger().with_mut(|li| li.timestamp = 150);
+
+    let sig_one = Commitment::new(f.channel_id.clone(), 400).sign(&f.key);
+    f.client.settle(&400, &sig_one);
+    assert_eq!(f.client.period_bucket(), 1);
+    assert_eq!(f.client.period_spent(), 400);
+
+    let sig_two = Commitment::new(f.channel_id.clone(), 501).sign(&f.key);
+    let rejected = f.client.try_settle(&501, &sig_two);
+    assert_eq!(rejected, Err(Ok(cap_error(Error::PeriodCapExceeded))));
+    assert_eq!(f.client.period_spent(), 400);
+
+    let sig_three = Commitment::new(f.channel_id.clone(), 500).sign(&f.key);
+    f.client.settle(&500, &sig_three);
+    assert_eq!(f.client.period_spent(), 500);
+
+    env.ledger().with_mut(|li| li.timestamp = 250);
+    let sig_four = Commitment::new(f.channel_id.clone(), 600).sign(&f.key);
+    f.client.settle(&600, &sig_four);
+    assert_eq!(f.client.period_bucket(), 2);
+    assert_eq!(f.client.period_spent(), 100);
+    assert_eq!(f.client.withdrawn(), 600);
+}
+
+/// The per-merchant cap rejects a cumulative commitment above it.
+#[test]
+fn test_merchant_cap_rejected() {
+    let env = Env::default();
+    let policy = PolicyConfig {
+        merchant_cap: 700,
+        ..test_policy()
+    };
+    let f = open_policy(&env, policy, 1000, 1000);
+
+    let sig_one = Commitment::new(f.channel_id.clone(), 500).sign(&f.key);
+    f.client.settle(&500, &sig_one);
+
+    let sig_two = Commitment::new(f.channel_id.clone(), 701).sign(&f.key);
+    let result = f.client.try_settle(&701, &sig_two);
+    assert_eq!(result, Err(Ok(cap_error(Error::MerchantCapExceeded))));
+
+    let sig_three = Commitment::new(f.channel_id.clone(), 700).sign(&f.key);
+    f.client.settle(&700, &sig_three);
+    assert_eq!(f.client.merchant_paid(), 700);
+}
+
+/// An expired session key cannot settle even with a valid signature.
+#[test]
+fn test_session_expiry_rejected() {
+    let env = Env::default();
+    let policy = PolicyConfig {
+        session_expires_at_ledger: 50,
+        ..test_policy()
+    };
+    let f = open_policy(&env, policy, 1000, 1000);
+
+    let sig_one = Commitment::new(f.channel_id.clone(), 100).sign(&f.key);
+    f.client.settle(&100, &sig_one);
+
+    env.ledger().with_mut(|li| li.sequence_number = 50);
+    let sig_two = Commitment::new(f.channel_id.clone(), 200).sign(&f.key);
+    let result = f.client.try_settle(&200, &sig_two);
+    assert_eq!(result, Err(Ok(cap_error(Error::SessionExpired))));
+    assert_eq!(f.client.withdrawn(), 100);
+}
+
+/// The funder can rotate and revoke the agent session key.
+#[test]
+fn test_session_key_rotate_and_revoke() {
+    let env = Env::default();
+    let f = open_policy(&env, test_policy(), 1000, 1000);
+    let new_key = SigningKey::from_bytes(&[71u8; 32]);
+    let new_pubkey = BytesN::from_array(&env, &new_key.verifying_key().to_bytes());
+
+    f.client.rotate_session_key(&new_pubkey, &100u32);
+    assert_eq!(f.client.session_key(), new_pubkey);
+    assert_eq!(f.client.session_expires_at_ledger(), 100);
+
+    let old_sig = Commitment::new(f.channel_id.clone(), 100).sign(&f.key);
+    assert!(f.client.try_settle(&100, &old_sig).is_err());
+
+    let new_sig = Commitment::new(f.channel_id.clone(), 100).sign(&new_key);
+    f.client.settle(&100, &new_sig);
+    f.client.revoke_session_key();
+    assert!(f.client.session_revoked());
+
+    let revoked_sig = Commitment::new(f.channel_id.clone(), 200).sign(&new_key);
+    let result = f.client.try_settle(&200, &revoked_sig);
+    assert_eq!(result, Err(Ok(cap_error(Error::SessionRevoked))));
+
+    f.client.rotate_session_key(&new_pubkey, &0u32);
+    assert!(!f.client.session_revoked());
+    f.client.settle(&200, &revoked_sig);
+    assert_eq!(f.client.withdrawn(), 200);
+}
+
+/// The recovery address can take over only after the fixed ledger delay.
+#[test]
+fn test_recovery_delay() {
+    let env = Env::default();
+    let recovery = Address::generate(&env);
+    let policy = PolicyConfig {
+        recovery: Some(recovery.clone()),
+        recovery_delay_ledgers: 10,
+        ..test_policy()
+    };
+    let f = open_policy(&env, policy, 1000, 1000);
+
+    f.client.recovery_start();
+    env.ledger().with_mut(|li| li.sequence_number = 9);
+    assert!(f.client.try_recovery_claim().is_err());
+    assert_eq!(f.client.from(), f.funder);
+
+    env.ledger().with_mut(|li| li.sequence_number = 10);
+    f.client.recovery_claim();
+    assert_eq!(f.client.from(), recovery);
+}
+
+/// The current funder can cancel a pending recovery handoff.
+#[test]
+fn test_recovery_cancel() {
+    let env = Env::default();
+    let recovery = Address::generate(&env);
+    let policy = PolicyConfig {
+        recovery: Some(recovery),
+        recovery_delay_ledgers: 10,
+        ..test_policy()
+    };
+    let f = open_policy(&env, policy, 1000, 1000);
+
+    f.client.recovery_start();
+    f.client.recovery_cancel();
+    env.ledger().with_mut(|li| li.sequence_number = 20);
+    assert!(f.client.try_recovery_claim().is_err());
+    assert_eq!(f.client.from(), f.funder);
+}
+
+/// Policy getters expose the fixed terms and the one-entry allowlist.
+#[test]
+fn test_policy_getters_and_allowlist() {
+    let env = Env::default();
+    let fee_address = Address::generate(&env);
+    let policy = PolicyConfig {
+        fee_bps: 25,
+        fee_address: Some(fee_address.clone()),
+        fee_sweep_min: 10_000_000,
+        per_payment_cap: 300,
+        period_cap: 500,
+        period_duration_seconds: 86_400,
+        merchant_cap: 700,
+        session_expires_at_ledger: 0,
+        recovery: None,
+        recovery_delay_ledgers: 0,
+    };
+    let f = open_policy(&env, policy, 2000, 1000);
+    assert_eq!(f.client.fee_bps(), 25);
+    assert_eq!(f.client.fee_address(), Some(fee_address));
+    assert_eq!(f.client.fee_sweep_min(), 10_000_000);
+    assert_eq!(f.client.per_payment_cap(), 300);
+    assert_eq!(f.client.period_cap(), 500);
+    assert_eq!(f.client.period_duration_seconds(), 86_400);
+    assert_eq!(f.client.merchant_cap(), 700);
+    assert!(f.client.is_allowed_payee(&f.to));
+    let other = Address::generate(&env);
+    assert!(!f.client.is_allowed_payee(&other));
 }

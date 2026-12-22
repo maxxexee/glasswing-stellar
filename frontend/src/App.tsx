@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ChannelSummary, Health } from "./api/types.js";
 import { ChannelPage } from "./pages/ChannelPage.js";
 import { ChannelsPage } from "./pages/ChannelsPage.js";
+import { ChatPage } from "./pages/ChatPage.js";
 import { PaywallPage } from "./pages/PaywallPage.js";
 import { TerminalPage } from "./pages/TerminalPage.js";
 import { useRoute, type Route } from "./router.js";
@@ -26,6 +27,9 @@ function Page({ route, health, channels, loading, error, refreshNonce, onRetry }
   }
   if (route.name === "paywall") {
     return <PaywallPage onMutated={onRetry} refreshNonce={refreshNonce} />;
+  }
+  if (route.name === "chat") {
+    return <ChatPage onMutated={onRetry} />;
   }
   if (route.name === "channel") {
     return <ChannelPage address={route.address} onMutated={onRetry} refreshNonce={refreshNonce} />;

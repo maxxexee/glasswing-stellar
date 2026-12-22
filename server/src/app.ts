@@ -5,6 +5,10 @@ import { registerAuthRoutes } from "./authRoutes.js";
 import type { Config } from "./config.js";
 import { registerDemoRoutes } from "./demoRoutes.js";
 import { DemoGateway } from "./demoService.js";
+import { feeRelayFromConfig, type FeeRelay } from "./feeRelay.js";
+import { registerFeeRelayRoutes } from "./feeRelayRoutes.js";
+import { MerchantRegistry, seedConfiguredMerchant } from "./merchantRegistry.js";
+import { registerMerchantRoutes } from "./merchantRoutes.js";
 import { registerRoutes, sendError } from "./routes.js";
 import { registerX402Routes } from "./x402Routes.js";
 import { X402StreamService } from "./x402/service.js";
@@ -13,6 +17,8 @@ type AppOptions = {
   config: Config;
   demo?: DemoGateway;
   x402?: X402StreamService;
+  merchants?: MerchantRegistry;
+  feeRelay?: FeeRelay | null;
 };
 
 const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
@@ -45,7 +51,7 @@ const corsMiddleware = (req: Request, res: Response, next: () => void): void => 
   next();
 };
 
-export function createApp({ config, demo, x402 }: AppOptions): Express {
+export function createApp({ config, demo, x402, merchants, feeRelay }: AppOptions): Express {
   const gateway = demo ?? new DemoGateway(config);
   const limits = x402 ?? new X402StreamService(config, gateway);
   const walletPolicy = limits.walletView().policy;
@@ -65,10 +71,15 @@ export function createApp({ config, demo, x402 }: AppOptions): Express {
   app.disable("x-powered-by");
   app.use(corsMiddleware);
   app.use(express.json({ limit: "64kb" }));
+  const registry = merchants ?? new MerchantRegistry();
+  if (!merchants) seedConfiguredMerchant(registry, config);
+  const relay = feeRelay === undefined ? feeRelayFromConfig(config) : feeRelay;
   registerRoutes(app, config, gateway);
   registerAuthRoutes(app, auth);
   registerDemoRoutes(app, gateway, limits);
   registerX402Routes(app, limits, auth);
+  registerMerchantRoutes(app, registry, limits.paywall);
+  registerFeeRelayRoutes(app, relay);
   app.use((_req: Request, res: Response) => {
     sendError(res, 404, "not_found", "Unknown route.");
   });

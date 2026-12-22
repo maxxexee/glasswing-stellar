@@ -18,7 +18,10 @@ x402 endpoints: `GET /api/x402/items` lists fixed price items; `GET /api/x402/it
 and `GET /api/x402/stream?presetId=explain` return 402 with `PAYMENT-REQUIRED`;
 `POST /api/demo/item-proof` signs an active item quote with the demo agent wallet;
 `GET /api/x402/wallet` is the read-only limits view.
-Limits and x402 structure: `server/src/x402/`, `docs/X402-LIMITS.md`, `docs/BASE-RESEARCH.md`.
+Merchant records: `GET /api/merchants` and signed `POST /api/merchants`; chat delivery:
+`POST /api/chat`. Optional fee relay: `POST /api/relay/fee-bump`.
+Limits, x402 structure, and fee model: `server/src/x402/`, `docs/X402-LIMITS.md`,
+`docs/FEES.md`, `docs/BASE-RESEARCH.md`.
 
 ## Environment variables
 
@@ -40,6 +43,8 @@ The env names are:
 - `X402_MAX_PER_PAYMENT_USDC` (optional, defaults to `DEMO_BUDGET_USDC`)
 - `X402_MAX_CUMULATIVE_USDC` (default `1`), `X402_MAX_CUMULATIVE_WINDOW` (default `24h`)
 - `X402_SPEND_STORE_PATH` (optional JSON ledger, one writer process)
+- `OPERATOR_FEE_BPS` (default `25`), `OPERATOR_FEE_ADDRESS`, `FEE_SWEEP_MIN_USDC`
+  (default `1`), `FEE_BUMP_SECRET_KEY` (optional fee relay sponsor)
 
 ## Rules for this repository
 

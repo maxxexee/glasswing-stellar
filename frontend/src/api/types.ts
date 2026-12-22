@@ -5,13 +5,41 @@ export type Network = "local" | "testnet" | "mainnet";
 /** A session meters either output tokens or elapsed seconds. */
 export type BillingMode = "token" | "second";
 
+export type FeeModelInfo = {
+  bps: number;
+  sweepMinUsdc: string;
+  recipientConfigured: boolean;
+  hosted: boolean;
+  note: string;
+};
+
 export type Health = {
   ok: boolean;
   network: Network;
   token: { code: string; contract: string | null; decimals: number };
   pricePerTokenUsdc: string;
   channelCount: number;
-  configured: { channel: boolean; mpp: boolean };
+  configured: { channel: boolean; mpp: boolean; feeRelay: boolean };
+  fee: FeeModelInfo;
+};
+
+export type MerchantRecord = {
+  id: string;
+  name: string;
+  url: string;
+  payTo: string;
+  asset: string;
+  priceUsdc: string;
+  itemId: string | null;
+  description: string;
+  proof: string;
+  verified: true;
+};
+
+export type ChatResponse = {
+  reply: string;
+  merchant: MerchantRecord | null;
+  purchase: PaywallPurchase | null;
 };
 
 export type ChannelStatus = "open" | "closing" | "closed";

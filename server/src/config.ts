@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const CONTRACT_ID = /^C[A-Z2-7]{55}$/;
 const ACCOUNT_ID = /^G[A-Z2-7]{55}$/;
+const ADDRESS = /^[GC][A-Z2-7]{55}$/;
 const SECRET_SEED = /^S[A-Z2-7]{55}$/;
 const DECIMAL = /^\d+(\.\d+)?$/;
 const DURATION = /^\d+(?:\.\d+)?\s*(?:ms|s|m|h|d)$/i;
@@ -23,6 +24,13 @@ const ConfigSchema = z.object({
   MPP_SECRET_KEY: z.string().min(16).optional(),
   /** Merchant account that signs and pays for on-chain settlement claims. */
   MERCHANT_SECRET_KEY: z.string().regex(SECRET_SEED).optional(),
+  /** Hosted operator fee in basis points, fixed in the next channel deployment. */
+  OPERATOR_FEE_BPS: z.coerce.number().int().min(0).max(10_000).default(25),
+  OPERATOR_FEE_ADDRESS: z.string().regex(ADDRESS).optional(),
+  /** Accrued fees below this amount are waived on close or refund. */
+  FEE_SWEEP_MIN_USDC: z.string().regex(DECIMAL).default("1"),
+  /** Sponsor key for fee-bump transactions. Disabled when unset. */
+  FEE_BUMP_SECRET_KEY: z.string().regex(SECRET_SEED).optional(),
   DEMO_BUDGET_USDC: z.string().regex(DECIMAL).default("0.02"),
   DEMO_TOKEN_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(35),
   DEMO_SECOND_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(1_000),

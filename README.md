@@ -21,7 +21,7 @@ It also fits the Medium idea "Agent wallet with real limits".
 - Pay once page: https://glasswing.run/app/#/paywall
 - Sign in: https://glasswing.run/signin.html
 - API health: https://glasswing-stellar-api.brimble.app/api/health
-- Contract explorer: https://stellar.expert/explorer/testnet/contract/CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT
+- Contract explorer: https://stellar.expert/explorer/testnet/contract/CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED
 
 ## Try it in 90 seconds
 
@@ -54,20 +54,27 @@ For the local judge path and the proof table, see `docs/DORAHACKS.md`.
 
 | Criterion | Points | Evidence a judge can check |
 | --- | --- | --- |
-| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 86 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`. Stream closes and item purchases settle on chain. |
+| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 95 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
 | Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus x402 v2 spend controls, wallet reservations, and x402 headers. The fixed price paywall is the base x402 path. |
 | Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, contract-only owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
-| Code quality | 20 | Pure core and typed boundaries. 31 Rust tests, clippy clean, 86 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py`: 0 errors, 46 warnings. Limits section and `llms.txt`. |
+| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 95 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed files: 2 inherited file-length errors in `contracts/glasswing-channel/src/lib.rs` and `test.rs`, 93 warnings. Limits section and `llms.txt`. |
 
 ## What works now
 
 Verified on 2026-12-22:
 
-- `contracts/glasswing-channel`: Soroban channel with a `max_amount` session budget.
-  `cargo test`: 31 passed. Clippy clean. Deployed to testnet at
-  `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT` (10 USDC deposit, 1 USDC
-  session budget).
-- `server/`: Express gateway with three layers (`npm test`: 86 passed in 13 files;
+- `contracts/glasswing-channel`: Soroban channel with `max_amount` plus a `PolicyConfig`
+  with per-payment cap, fixed-period cap and bucket state, merchant cap, one-entry allowlist,
+  session key expiry and revoke, delayed recovery role, and operator fee accrual and sweep.
+  `cargo test`: 43 passed. Clippy clean. Live testnet deployment:
+  `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` (10 USDC deposit, 1 USDC session budget, 25 bps fee to the owner address,
+  1 USDC fee sweep threshold, 1 USDC per-payment, period, and merchant caps, recovery role
+  `GCDQVYOZHG3IB62RU544YKRE7T6MYND5H5MRDPNQYVJD2NN4IAM67HPY`, 1000 ledger recovery delay).
+  Deploy ledger 6383364:
+  https://stellar.expert/explorer/testnet/tx/2fc6e4b8da70360554fb9bbd568449b288809fc0386e8b2e90b2a2be45f75da9
+  See `docs/FEES.md`.
+- `server/`: Express gateway with three layers plus merchant and relay routes (`npm test`: 95
+  passed in 15 files;
   `npm run typecheck` clean; `npm run check:live` passes against the deployed API):
   - **Paywall layer:** lists fixed price items at 0.002 USDC and serves the base x402 flow:
     402 quote for the exact price, signed item proof, one wallet debit, item delivery, and a
@@ -87,14 +94,16 @@ Verified on 2026-12-22:
   - **Sign-in:** `POST /api/auth/challenge` issues a one-time nonce message;
     `POST /api/auth/verify` verifies the wallet signature and returns a gateway session whose
     wallet policy is bound to the signed address.
+  - **Merchant records and chat:** `GET /api/merchants` lists records whose pay-to Stellar key signed the record. `POST /api/merchants` verifies the proof before storing. `POST /api/chat` finds a merchant by name, runs the real 402 quote, demo wallet proof, and signed retry flow, and returns the receipt and item. `POST /api/relay/fee-bump` wraps one signed Soroban contract call in a fee-bump transaction when `FEE_BUMP_SECRET_KEY` is set.
   - **Dashboard presence:** heartbeat-gated demo streams stop and settle delivered units when
     the browser disappears or stops sending heartbeats, even when a proxy keeps the origin
     connection open.
 - `frontend/`: Stellar-native dashboard under `/app/` at `https://glasswing.run/app/`:
   channels list, Pay once page for fixed price items using the real 402 quote, demo-wallet
-  sign, and signed retry flow, live demo with per-token or per-second metering, preset
-  prompts, live meter, wallet spending limits panel, payment trace, receipt, and channel
-  detail with payment activity. Uses bundled fonts, plain labels, an interactive
+  sign, and signed retry flow, Merchant chat page for signed merchant records and 402
+  delivery, live demo with per-token or per-second metering, preset prompts, live meter,
+  wallet spending limits panel, payment trace, receipt, channel detail with payment activity,
+  and a fee model card. Uses bundled fonts, plain labels, an interactive
   7-step walkthrough, keyboard focus, a skip link, mobile layout, loading states, and retry
   actions. `npm run build` passes.
 - `site/`: landing and sign-in pages for Stellar and MPP. Sign-in connects Varial, xBull,
@@ -247,12 +256,21 @@ Stream terminal (`#/terminal`):
   restarts. Active streams live in memory and end on restart. On the first session after a
   restart the gateway reads the channel's on-chain withdrawn total, so cumulative claims stay
   valid.
-- Per-token or per-second pricing is enforced by the gateway before each signature. The
-  contract enforces the total budget, one payee, and the owner refund path. Contract tests
-  cover `close_start` and `refund`. The gateway signs payee settlements only and has no
-  owner refund signing key or refund action; no live refund has been run.
-- Rolling 24 hour wallet limits live off chain in the gateway. Period-based on-chain spend
-  permissions are future work.
+- Per-token or per-second pricing is enforced by the gateway before each signature. The live
+  channel contract enforces the total budget, one payee, one token, per-payment cap, fixed
+  period cap, merchant cap, session key expiry and revoke, recovery role, and operator fee
+  accrual and sweep. Contract tests cover `close_start` and `refund`. The gateway signs payee
+  settlements only and has no owner refund signing key or refund action; no live refund has
+  been run.
+- Rolling 24 hour wallet limits live off chain in the gateway. The live contract adds fixed
+  period caps and exact period state on chain.
+- Merchant records are verified by the pay-to Stellar key. Custom records live in memory and
+  reset on restart; the demo merchant record is reseeded from the configured merchant key.
+  The fee relay accepts one Soroban contract call, has no authentication or rate limit, and is
+  disabled without `FEE_BUMP_SECRET_KEY`.
+- The live channel charges a 25 bps fee to the owner address, accrues it in contract storage,
+  and sweeps at 1 USDC. Accrued fees below 1 USDC are waived on close or refund. See
+  `docs/FEES.md`.
 - Streaming close and paywall item purchase settle on chain on testnet when
   `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Without those variables both closes
   are marked `SIMULATED CLOSE`.
@@ -264,6 +282,7 @@ Stream terminal (`#/terminal`):
 Full rubric map, proof table, and the 90 second judge path: `docs/DORAHACKS.md`.
 Submission page copy: `docs/BUIDL.md`.
 x402 limits and protocol spec: `docs/X402-LIMITS.md`.
+Fee model and deployment status: `docs/FEES.md`.
 Protocol references: `docs/BASE-RESEARCH.md`.
 A short machine-readable index for AI reviewers: `llms.txt`.
 

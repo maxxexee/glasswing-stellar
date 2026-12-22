@@ -17,9 +17,10 @@ x402 payments for AI agents on Stellar: pay once for an item or stream USDC per 
 - Stream terminal: https://glasswing.run/app/#/terminal
 - Pay once page: https://glasswing.run/app/#/paywall
 - Wallet sign-in: https://glasswing.run/signin.html
+- Merchant chat: https://glasswing.run/app/#/chat
 - API health: https://glasswing-stellar-api.brimble.app/api/health
 - Repository: https://github.com/maxxexee/glasswing-stellar
-- Contract explorer: https://stellar.expert/explorer/testnet/contract/CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT
+- Contract explorer: https://stellar.expert/explorer/testnet/contract/CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED
 - x402 protocol spec: https://github.com/maxxexee/glasswing-stellar/blob/main/docs/X402-LIMITS.md
 - Demo video: pending recording
 
@@ -38,16 +39,17 @@ Glasswing is the x402 payment layer for agents on Stellar. Agents buy fixed pric
 AI agents need to pay for small pieces of work without handing over an open wallet. Glasswing gives an agent two x402 paths on Stellar:
 
 - Pay once for a fixed price item at 0.002 USDC. The client requests the item, receives HTTP 402 with `PAYMENT-REQUIRED`, signs one item proof, and retries with `PAYMENT-SIGNATURE`. The dashboard uses the same path with the server-held demo agent wallet signing the quote. The gateway verifies the quote, proof, wallet policy, and limits, settles once on the channel, delivers the item, and returns `PAYMENT-RESPONSE`.
+- Merchant chat: verified merchant records carry a proof signed by the merchant's pay-to Stellar key. The chat route finds the merchant, runs the same 402 quote, proof, and retry flow from the demo agent wallet, and returns the receipt and item. The live channel contract also enforces policy caps, session key expiry and revoke, recovery role, and fee accrual and sweep.
 - Stream inference per token or per second. The client reserves a 0.02 USDC session budget, then receives SSE events. Each delivered token or metered second advances one cumulative ed25519 `chancmmt` commitment. Walking away settles only delivered units and releases the rest of the hold. The gateway claims the latest cumulative commitment on chain at close.
 
-The agent wallet saves a rolling 24 hour budget, per-payment cap, network, asset, and payee allowlists, 80% and 95% approaching-limit callbacks, and typed error codes. Wallets need an owner-saved policy before first use. The gateway enforces total session budget, price, and reservation rules. The Soroban channel contract enforces `max_amount`, one payee, one token, and the owner refund path.
+The agent wallet saves a rolling 24 hour budget, per-payment cap, network, asset, and payee allowlists, 80% and 95% approaching-limit callbacks, and typed error codes. Wallets need an owner-saved policy before first use. The gateway enforces total session budget, price, and reservation rules. The Soroban channel contract enforces `max_amount`, one payee, one token, and the owner refund path. The live contract adds per-payment, fixed-period, and merchant caps, session key expiry and revoke, delayed recovery, and operator fee accrual and sweep.
 
 ## Built on Stellar
 
 - Soroban payment channel contract in Rust with Soroban SDK 30. `settle` and `close` reject commitments above `max_amount` with `Error::CommitmentExceedsBudget`.
 - Testnet USDC Stellar Asset Contract: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`.
 - Stellar ed25519 wallet signatures for x402 item and stream proofs, off-chain commitments, and wallet sign-in.
-- Testnet contract: `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`, deployed at ledger 6362656.
+- Testnet contract: `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED`, deployed at ledger 6383364 with 25 bps fee terms, policy caps, session key controls, and a recovery role.
 - Wallet sign-in supports Varial, xBull, Albedo, and LOBSTR.
 
 ## How to verify
@@ -66,7 +68,7 @@ cd server && npm run check:live
 ```
 
 5. Read the contract and settles on Stellar Expert:
-   https://stellar.expert/explorer/testnet/contract/CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT
+   https://stellar.expert/explorer/testnet/contract/CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED
 
 Proof rows and testnet transactions are in `docs/DORAHACKS.md`.
 
@@ -77,7 +79,9 @@ Proof rows and testnet transactions are in `docs/DORAHACKS.md`.
 - The live model uses a free keyless OpenAI-compatible endpoint. The adapter works with any keyed OpenAI-compatible provider through `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_NAME`.
 - Second mode releases 25 words on a 1 second gateway timer. With the model adapter, text arrives as one completion before release.
 - The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client needs custom scheme registration for it.
-- Rolling 24 hour wallet limits live off chain in the gateway. The contract enforces the session `max_amount`, payee, token, and owner `close_start` and `refund` calls. The gateway signs payee settlements only; it has no owner refund signing key or refund action. Contract tests cover `close_start` and `refund`; no live refund has been run.
+- Rolling 24 hour wallet limits live off chain in the gateway. The live channel contract enforces the session `max_amount`, payee, token, and owner `close_start` and `refund` calls. The live contract adds fixed-period caps and exact period state. The gateway signs payee settlements only; it has no owner refund signing key or refund action. Contract tests cover `close_start` and `refund`; no live refund has been run.
+- Fee model: a hosted operator fee of 25 bps accrues in the channel contract, sweeps at 1 USDC, and is waived below that threshold on close. Self-hosted is 0 bps. Fee terms are fixed in the contract. The live channel charges 25 bps to the owner address and sweeps at 1 USDC. See `docs/FEES.md`.
+- Signed merchant records are verified by the pay-to key. Custom records are kept in memory. The fee relay is disabled without `FEE_BUMP_SECRET_KEY` and has no auth or rate limit in this build.
 - Active streams live in memory and end on restart. Settled sessions, receipts, channel rows, and the wallet ledger persist on the live deployment.
 - Wallet sign-in uses real ed25519 signatures and gateway sessions. Browser wallet extension UI flows are untested with a real extension.
 - The demo agent wallet is held by the server operator.

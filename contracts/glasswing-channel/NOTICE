@@ -9,4 +9,8 @@ Changes for Glasswing:
 - Added the max_amount session budget to the constructor and Open event.
 - Added the MaxAmount storage key and the max_amount getter.
 - Added Error::CommitmentExceedsBudget and checks in settle and close.
-- Added tests for the budget, exact cap, over-cap rejection, and channel replay.
+- Added PolicyConfig with per-payment, fixed-period, and merchant caps, session key expiry,
+  recovery role, fee rate, fee address, and sweep threshold.
+- Added fee accrual, sweep, and close waiver with AccruedFee storage and fee getters.
+- Added session key rotation and revoke, recovery start, claim, and cancel functions.
+- Added tests for the budget, caps, period buckets, fees, session keys, recovery, and replay.

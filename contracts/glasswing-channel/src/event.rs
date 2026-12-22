@@ -1,5 +1,7 @@
 use soroban_sdk::{contractevent, Address, BytesN};
 
+use crate::PolicyConfig;
+
 /// Emitted when the channel is opened via the constructor.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -52,4 +54,63 @@ pub struct Refund {
     /// The amount transferred to the funder. This is the entire remaining
     /// balance of the channel at the time of the refund.
     pub amount: i128,
+}
+
+/// Emitted when the channel opens with its fixed spending and fee policy.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicySet {
+    pub policy: PolicyConfig,
+}
+
+/// Emitted when an operator fee is added to the contract accumulator.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeeAccrued {
+    pub amount: i128,
+    pub accrued: i128,
+}
+
+/// Emitted when the accrued operator fee is transferred to the fee address.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeeSwept {
+    pub fee_address: Address,
+    pub amount: i128,
+}
+
+/// Emitted when a below-threshold fee is waived on close or refund.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeeWaived {
+    pub amount: i128,
+}
+
+/// Emitted when the funder rotates the agent session key.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SessionKeyRotated {
+    pub commitment_key: BytesN<32>,
+    pub expires_at_ledger: u32,
+}
+
+/// Emitted when the funder revokes the agent session key.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SessionKeyRevoked {
+    pub revoked_at_ledger: u32,
+}
+
+/// Emitted when the recovery address starts the delayed owner handoff.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecoveryStarted {
+    pub effective_at_ledger: u32,
+}
+
+/// Emitted when the recovery address becomes the new funder.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecoveryClaimed {
+    pub from: Address,
 }

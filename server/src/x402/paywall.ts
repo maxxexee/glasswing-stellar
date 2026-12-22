@@ -151,6 +151,17 @@ export class Paywall {
     return this.deliver(item, this.wallet, this.requirementFor(item), randomUUID());
   }
 
+  /** Runs the full 402 quote, demo-wallet proof, and signed retry flow in-process. */
+  async buyWithDemoWallet(itemId: string): Promise<PaywallPurchase> {
+    const required = this.challenge(itemId);
+    const paymentId = required.accepts[0]?.extra.paymentId;
+    if (typeof paymentId !== "string" || paymentId === "") {
+      throw new SpendControlError("challenge_invalid", "Item quote has no paymentId.");
+    }
+    const header = this.signDemoItem(itemId, paymentId);
+    return this.buy(itemId, header);
+  }
+
   /** Signs one active item quote with the server-held demo wallet for the dashboard flow. */
   signDemoItem(itemId: string, paymentId: string): string {
     const challenge = this.challenges.get(paymentId);
