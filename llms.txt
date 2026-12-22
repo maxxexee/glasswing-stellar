@@ -4,76 +4,107 @@ x402 payments for AI agents on Stellar: fixed price items plus metered streams. 
 wallet has a saved rolling budget and spend controls. The base x402 path sells a fixed price
 item for one payment. A Stellar payment channel pays per token or per second to one
 inference provider inside a session budget enforced by a Soroban contract. Built for Stellar
-Hacks: Full Orbit (Wild idea).
+Hacks: Full Orbit (Wild idea, "Pay per token"), and fits the Medium idea "Agent wallet with
+real limits".
 
-## What works now (verified 2026-12-21)
+## Live links
+
+- Landing: https://glasswing.run
+- Dashboard: https://glasswing.run/app/
+- Stream terminal: https://glasswing.run/app/#/terminal
+- Pay once: https://glasswing.run/app/#/paywall
+- Sign in: https://glasswing.run/signin.html
+- API health: https://glasswing-stellar-api.brimble.app/api/health
+- Contract: https://stellar.expert/explorer/testnet/contract/CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT
+
+## What works now (verified 2026-12-22)
 
 - Soroban channel contract in `contracts/glasswing-channel`: fork of one-way-channel with a
   `max_amount` session budget. 31 cargo tests pass. Clippy clean. Deployed to testnet at
   CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT (10 USDC deposit, 1 USDC max
-  budget).
-- Gateway in `server/`: Express + TypeScript. 76 Vitest tests pass, typecheck clean.
+  budget). Unaudited.
+- Gateway in `server/`: Express + TypeScript. 83 Vitest tests pass in 13 files, typecheck
+  clean. `npm run check:live` passes against the deployed API with 3 Horizon-confirmed
+  transactions.
   - Paywall: fixed price demo items at 0.002 USDC, 402 quote for the exact price, signed
     item proof (glasswing.x402.item.open.v1), one wallet debit, item delivery with success
-    PAYMENT-RESPONSE with settlementMode matching the item settlement and its tx hash.
-  - Streaming: signs real ed25519 chancmmt commitments per delivered token or per metered
+    PAYMENT-RESPONSE with settlementMode and tx hash.
+  - Streaming: signs a real ed25519 chancmmt commitment per delivered token or metered
     second (XDR map with amount, channel, domain, network), enforces the budget, streams SSE
-    events, walk away settles only delivered units. At close the gateway calls the channel
+    events, and settles delivered units on walk away. At close the gateway calls the channel
     contract settle with the latest cumulative commitment when CHANNEL_CONTRACT and
-    MERCHANT_SECRET_KEY are set. Three testnet settles through the gateway are recorded in
-    docs/DORAHACKS.md. Without those variables close is SIMULATED.
-  - Limits: `server/src/x402/` has official CDP-style spend controls (per-payment cap,
-    rolling cumulative cap, allowlists, 80/95% approaching callbacks, typed error codes),
-    agent wallet with no starter allowance, pending reservations, optional JSON durable
-    ledger, and x402 v2 402 quote plus signed payment payload verification.
-- Dashboard in `frontend/`: React + Vite under `/app/`. Channels page, Pay once page for
-  fixed price items, live terminal with Per token and Per second modes, live meter, Agent
-  wallet limits panel, protocol trace, receipt, channel detail. First visit opens an
-  interactive 7-step walkthrough that dims the page, spotlights and opens the control to
-  click, and supports Skip, Esc, Back, Next, Done. Build passes. Standalone preview
-  `site/dashboard.html` rebuilt (420 KB).
-- Landing and sign-in pages in `site/`: static HTML rewritten for Stellar and MPP.
+    MERCHANT_SECRET_KEY are set. Without them close is SIMULATED. Testnet settle
+    transactions are in docs/DORAHACKS.md.
+  - Presence: heartbeat-gated demo streams stop and settle delivered units when the browser
+    disappears or stops sending heartbeats.
+  - Limits: `server/src/x402/` has CDP-style spend controls (per-payment cap, rolling
+    cumulative cap, allowlists, 80/95% approaching callbacks, typed error codes), agent
+    wallet with no starter allowance, pending reservations, durable JSON ledger, and x402 v2
+    402 quote plus signed payment payload verification.
+  - Sign-in: POST /api/auth/challenge issues a one-time nonce. POST /api/auth/verify checks
+    the wallet signature and returns a session whose policy owner is bound to that address.
+- Dashboard in `frontend/`: React + Vite under `/app/` at https://glasswing.run/app/.
+  Channels page, Pay once page, live terminal with Per token and Per second modes, live
+  meter, Agent wallet limits panel, protocol trace, receipt, channel detail, and an
+  interactive 7-step walkthrough. Build passes.
+- Landing and sign-in pages in `site/`: static HTML rewritten for Stellar and MPP. Sign-in
+  supports Varial, xBull, Albedo, and LOBSTR, signs the gateway challenge, and stores the
+  gateway session and address-bound policy locally.
+- Brimble deployment: static site on glasswing.run; API on
+  glasswing-stellar-api.brimble.app with a 10 GB disk at /data for
+  DEMO_STATE_PATH=/data/demo-state.json and X402_SPEND_STORE_PATH=/data/x402-spend.json.
+  State survived a restart and redeploy.
+- Live model output uses MODEL_BASE_URL, MODEL_API_KEY, and MODEL_NAME on the deployed API.
 
 ## x402 endpoints
 
     GET /api/x402/items
       Public fixed price item catalog and demo mode flags.
     GET /api/x402/item?itemId=mpp-flow
-      No header: HTTP 402 + base64 PAYMENT-REQUIRED at the exact item price (20000 units).
+      No header: HTTP 402 + base64 PAYMENT-REQUIRED at the exact item price.
       With PAYMENT-SIGNATURE: verifies signed item proof, charges the price once, returns
-      item body with success PAYMENT-RESPONSE (settlementMode onchain and the tx hash
-      when the channel settler is configured, simulated otherwise).
+      item body with success PAYMENT-RESPONSE.
     GET /api/x402/stream?presetId=explain&billingMode=token|second
       No header: HTTP 402 + base64 PAYMENT-REQUIRED.
       With PAYMENT-SIGNATURE: verifies signed stellar-channel-open proof, wallet policy,
-      and reservation, then returns SSE stream. billingMode defaults to token.
+      and reservation, then returns SSE stream. Requires a bearer session when auth is on.
     GET /api/x402/wallet
       Read-only policy, rolling spend, pending holds, remaining budget, ledger rows.
+    GET /api/auth/challenge, POST /api/auth/verify, GET /api/auth/session, POST /api/auth/logout
+      Wallet nonce sign-in and session handling.
     POST /api/demo/item with JSON { itemId }
       Trusted demo paywall path. Same wallet limits without an HTTP signature.
-    GET /api/demo/stream?presetId=explain&billingMode=token|second
-      Trusted demo SSE path. Uses the same wallet limits without an HTTP signature.
+    GET /api/demo/stream?presetId=explain&billingMode=token|second&heartbeat=1
+      Trusted demo SSE path with heartbeat presence and walk-away settlement.
+    POST /api/sessions/:id/heartbeat, POST /api/sessions/:id/settle
+      Presence heartbeat and settlement for live sessions.
 
-## What is not done
+## What is not done or limited
 
 - Paywall item purchase and stream close are simulated when the gateway has no
   CHANNEL_CONTRACT or MERCHANT_SECRET_KEY.
-- The x402 paid stream sends the close settlement in a PAYMENT-RESPONSE HTTP trailer after the
-  final SSE receipt. Aborted streams cannot send trailers. Node fetch does not expose
+- The x402 paid stream sends the close settlement in a PAYMENT-RESPONSE HTTP trailer after
+  the final SSE receipt. Aborted streams cannot send trailers. Node fetch does not expose
   trailers; the final SSE receipt carries the same settlement.
-- Demo output is scripted unless MODEL_BASE_URL and MODEL_API_KEY set an OpenAI-compatible
-  chat completions adapter. Second mode uses a 1 second timer and 25 words per second.
-- site/signin.html connects Varial, xBull, Albedo, and LOBSTR in the browser and stores the
-  public key locally. It does not sign a login challenge or create a gateway session.
-- Settled sessions, receipts, rows, and the channel total persist when DEMO_STATE_PATH is set.
-  Active streams are not persisted. Wallet ledger persistence is optional JSON with one
-  writer.
-- Rolling 24h wallet limit is off chain. Contract enforces session max_amount, payee, token.
+- Demo output is scripted unless MODEL_BASE_URL, MODEL_API_KEY, and MODEL_NAME set an
+  OpenAI-compatible adapter. The live deployment uses a free keyless endpoint. Second mode
+  uses a 1 second timer and 25 words per second.
+- Browser wallet extension sign-in was tested at the signature/session API level with
+  generated Stellar keys. The wallet extension UI flows were not exercised with a real
+  extension.
+- Active streams are not persisted. Settled sessions, receipts, rows, channel total, and
+  wallet ledger persist in the live deployment. On the first session after a restart the
+  gateway reads the on-chain withdrawn total.
+- Rolling 24h wallet limit is off chain. The contract enforces session max_amount, payee,
+  token, and the owner refund path.
+- The refund path is covered by contract tests. No live refund was run because the owner
+  signing key is not configured on the gateway.
 - x402 scheme `glasswing-channel` is custom, modeled on batch-settlement. Not official EVM
   batch-settlement and not @x402/stellar exact.
 - Demo agent wallet is configured and held by the server operator.
+- Contract is unaudited. Testnet only. No real funds.
 
-## Run
+## Run and checks
 
     cd server && npm ci && npm start
     cd frontend && npm ci && npm run dev
@@ -84,12 +115,13 @@ Checks:
     cargo test
     cargo clippy --all-targets -- -D warnings
     cd server && npm test && npm run typecheck
+    cd server && npm run check:live
     cd frontend && npm run build
 
 ## Protocol invariants
 
-- Commitment XDR: ScVal::Map of amount (i128), channel (Address), domain (symbol "chancmmt"),
-  network (BytesN<32> testnet passphrase hash). Keys sorted alphabetically.
+- Commitment XDR: ScVal::Map of amount (i128), channel (Address), domain (symbol
+  "chancmmt"), network (BytesN<32> testnet passphrase hash). Keys sorted alphabetically.
 - Commitment signing key is ed25519, separate from the owner account.
 - One cumulative commitment is signed before each token or metered second is released.
   A fixed price item purchase signs one commitment for the exact price and records one item
@@ -108,9 +140,9 @@ Checks:
   per-payment cap = DEMO_BUDGET_USDC (0.02). Env: X402_MAX_PER_PAYMENT_USDC,
   X402_MAX_CUMULATIVE_USDC, X402_MAX_CUMULATIVE_WINDOW, X402_SPEND_STORE_PATH.
 - Demo defaults: price 0.0001 USDC per token, price 0.004 USDC per second, fixed price
-  0.002 USDC per item, budget 0.02 USDC, 200 token cap or 5 second cap, 25 scripted words
-  per second, 7 decimals. Env: PRICE_PER_TOKEN_USDC, PRICE_PER_SECOND_USDC,
-  PRICE_PER_ITEM_USDC, DEMO_SECOND_INTERVAL_MS, DEMO_WORDS_PER_SECOND.
+  0.002 USDC per item, budget 0.02 USDC, 200 token cap or 5 second cap, 25 words per second,
+  7 decimals. Env: PRICE_PER_TOKEN_USDC, PRICE_PER_SECOND_USDC, PRICE_PER_ITEM_USDC,
+  DEMO_SECOND_INTERVAL_MS, DEMO_WORDS_PER_SECOND, DEMO_HEARTBEAT_TIMEOUT_MS.
 
 ## Official structure sources
 
@@ -128,9 +160,9 @@ Checks:
 
 ## Where to look
 
-- `README.md`: overview and run steps.
+- `README.md`: overview, live links, 90 second path, rubric map, limits.
 - `docs/X402-LIMITS.md`: x402 flow, headers, message format, errors, limits.
 - `docs/BASE-RESEARCH.md`: official sources, prior art, and the Stellar twist.
-- `docs/DORAHACKS.md`: rubric map, judge path, proof table, 90 second demo script.
+- `docs/DORAHACKS.md`: rubric map, judge path, proof table, demo script.
 - `docs/PLAN.md`: architecture, milestones, limits.
 - `contracts/glasswing-channel/README.md`: constructor ABI and deploy sketch.
