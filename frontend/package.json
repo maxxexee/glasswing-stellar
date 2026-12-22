@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:preview": "node scripts/build-preview.mjs",
-    "build:site": "vite build && rm -rf ../site/app && cp -R dist ../site/app",
+    "build:site": "VITE_API_BASE=https://glasswing-stellar-api.brimble.app vite build && rm -rf ../site/app && cp -R dist ../site/app",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },
