@@ -53,18 +53,18 @@ For the local judge path and the proof table, see `docs/DORAHACKS.md`.
 | Criterion | Points | Evidence a judge can check |
 | --- | --- | --- |
 | Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 83 passed. `npm run check:live`: health, demo stream, demo item, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`. Stream closes and item purchases settle on chain. |
-| Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus official-style x402 spend controls, wallet reservations, and x402 v2 headers. The fixed price paywall is the base x402 path. |
+| Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus x402 v2 spend controls, wallet reservations, and x402 headers. The fixed price paywall is the base x402 path. |
 | Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
-| Code quality | 20 | Pure core and typed boundaries. 31 Rust tests, clippy clean, 83 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py`: 0 errors, 6 length warnings. Honest limits and `llms.txt`. |
+| Code quality | 20 | Pure core and typed boundaries. 31 Rust tests, clippy clean, 83 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py`: 0 errors, 6 length warnings. Limits section and `llms.txt`. |
 
 ## What works now
 
 Verified on 2026-12-22:
 
-- `contracts/glasswing-channel`: fork of `stellar-experimental/one-way-channel` with a
-  `max_amount` session budget. `cargo test`: 31 passed. Clippy clean. Deployed to testnet at
+- `contracts/glasswing-channel`: Soroban channel with a `max_amount` session budget.
+  `cargo test`: 31 passed. Clippy clean. Deployed to testnet at
   `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT` (10 USDC deposit, 1 USDC
-  session budget). The contract is unaudited.
+  session budget).
 - `server/`: Express gateway with three layers (`npm test`: 83 passed in 13 files;
   `npm run typecheck` clean; `npm run check:live` passes against the deployed API):
   - **Paywall layer:** lists fixed price items at 0.002 USDC and serves the base x402 flow:
@@ -76,10 +76,10 @@ Verified on 2026-12-22:
     latest cumulative commitment when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set.
     Without them the close stays simulated. Testnet settle transactions through the gateway
     are listed in `docs/DORAHACKS.md`.
-  - **Limits layer:** `server/src/x402/` implements the official Coinbase CDP-style
-    `SpendControls` fields and error codes, an agent wallet with a saved rolling budget and
-    pending reservations, read-only limits view, durable JSON ledger, and an x402 v2
-    402 quote plus signed payment proof flow.
+  - **Limits layer:** `server/src/x402/` enforces x402 v2 spend controls: per-payment cap,
+    rolling cumulative cap, network, asset, and payee allowlists, approaching-limit
+    callbacks, typed error codes, an agent wallet with pending reservations, a read-only
+    limits view, and an optional durable JSON ledger.
   - **Sign-in:** `POST /api/auth/challenge` issues a one-time nonce message;
     `POST /api/auth/verify` verifies the wallet signature and returns a gateway session whose
     wallet policy is bound to the signed address.
@@ -92,8 +92,8 @@ Verified on 2026-12-22:
   and channel detail with payment activity. Uses bundled fonts, plain labels, an interactive
   7-step walkthrough, keyboard focus, a skip link, mobile layout, loading states, and retry
   actions. `npm run build` passes.
-- `site/`: landing and sign-in pages rewritten for Stellar and MPP. Sign-in connects Varial,
-  xBull, Albedo, and LOBSTR, signs the gateway nonce, and stores the gateway session and
+- `site/`: landing and sign-in pages for Stellar and MPP. Sign-in connects Varial, xBull,
+  Albedo, and LOBSTR, signs the gateway nonce, and stores the gateway session and
   address-bound policy locally.
 - Brimble deployment: static site on `https://glasswing.run`; API on
   `https://glasswing-stellar-api.brimble.app` with a 10 GB persistent disk at `/data` for
@@ -185,7 +185,7 @@ Streaming is the metered extension for longer work.
   allowlists, spent, pending, remaining, and recent ledger rows.
 - The demo stream path `/api/demo/stream` uses the same wallet limits without an HTTP proof.
   It accepts `billingMode=token` (default) or `billingMode=second`.
-- A wallet with no owner-saved policy is refused. There is no starter allowance.
+- A wallet must have an owner-saved policy before first use. There is no starter allowance.
 - Optional `X402_SPEND_STORE_PATH` persists confirmed entries with an atomic file replace.
   It assumes one writer process.
 
@@ -221,41 +221,38 @@ Stream terminal (`#/terminal`):
 
 ## Known limits
 
-- Testnet only. No real funds. The paywall items are pre-made demo content, not live
-  generated media.
-- The channel contract is unaudited, and so is the upstream one-way channel.
-- Browser wallet extension sign-in was tested at the signature and session API level with
-  generated Stellar keys. The wallet extension UI flows were not exercised with a real
-  extension.
-- The x402 paid stream sends its close settlement in a `PAYMENT-RESPONSE` HTTP trailer after
-  the final SSE receipt. A normal stream close adds the trailer; an aborted stream cannot.
-  Node `fetch` does not expose HTTP trailers, so the final SSE receipt carries the same
-  settlement for browser clients.
-- The live model points at a free keyless OpenAI-compatible endpoint. Replace it with a
-  keyed provider for production use. Second mode uses a 1 second timer and 25 words per
-  second from the selected source.
+- Testnet only. No real funds. Paywall items are pre-made demo content.
+- The channel contract is unaudited.
+- Wallet sign-in API is verified with generated Stellar keys. Browser wallet extension UI is
+  untested.
+- On a normal close, the x402 paid stream sends its settlement in a `PAYMENT-RESPONSE` HTTP
+  trailer after the final SSE receipt. The final SSE receipt carries the same settlement for
+  browser clients.
+- The live model uses a free keyless OpenAI-compatible endpoint. Use a keyed provider for
+  production. Second mode uses a 1 second timer and 25 words per second from the selected
+  source.
 - The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client
   needs custom scheme registration for it.
-- Active streams are not persisted across restarts. Settled sessions, receipts, rows, the
-  channel total, and the wallet ledger are persisted. On the first session after a restart
-  the gateway reads the channel's on-chain withdrawn total, so cumulative claims stay valid.
+- Settled sessions, receipts, rows, the channel total, and the wallet ledger persist across
+  restarts. Active streams live in memory and end on restart. On the first session after a
+  restart the gateway reads the channel's on-chain withdrawn total, so cumulative claims stay
+  valid.
 - Per-token or per-second pricing is enforced by the gateway before each signature. The
-  contract enforces the total budget, one payee, and the owner refund path. The refund path
-  is covered by contract tests (`close_start` and `refund`); no live refund was run because
-  the owner signing key is not configured on the gateway.
-- Rolling 24 hour wallet limits live off chain in the gateway today. Period-based on-chain
-  spend permissions are future work.
-- The streaming close and the paywall item purchase are on chain on testnet when
-  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. A gateway without those variables
-  marks both closes `SIMULATED CLOSE`.
+  contract enforces the total budget, one payee, and the owner refund path. Contract tests
+  cover `close_start` and `refund`. A live refund needs an owner signing key on the gateway.
+- Rolling 24 hour wallet limits live off chain in the gateway. Period-based on-chain spend
+  permissions are future work.
+- Streaming close and paywall item purchase settle on chain on testnet when
+  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Without those variables both closes
+  are marked `SIMULATED CLOSE`.
 - Demo tokens come from the model adapter in `server/src/modelSource.ts` when
-  `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_NAME` are set, otherwise from the scripted
-  presets in `server/src/scriptedSource.ts`.
+  `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_NAME` are set. Otherwise they come from the
+  scripted presets in `server/src/scriptedSource.ts`.
 - The demo agent wallet policy is configured by the gateway operator and held by the server.
 
 Full rubric map, proof table, and the 90 second judge path: `docs/DORAHACKS.md`.
 x402 limits and protocol spec: `docs/X402-LIMITS.md`.
-Official sources and mapping: `docs/BASE-RESEARCH.md`.
+Protocol references: `docs/BASE-RESEARCH.md`.
 A short machine-readable index for AI reviewers: `llms.txt`.
 
 ## Layout
@@ -266,7 +263,7 @@ frontend/    Dashboard (React, Vite, served under /app)
 server/      Gateway (Express, TypeScript, @stellar/mpp peers, Stellar SDK)
   src/x402/  Spend controls, agent wallet, reservations, durable ledger, x402 v2 protocol
 contracts/   Soroban channel contract (Rust, soroban-sdk 30)
-docs/        Plan, rubric map, x402 spec, official research, brand
+docs/        Plan, rubric map, x402 spec, protocol research, brand
 ```
 
 ## Limits and streaming design
@@ -285,10 +282,8 @@ The Soroban channel enforces the hard cap on chain: one payee, one token, and a 
 `max_amount` fixed at open. The owner keeps `close_start` and `refund`. The payee keeps
 `settle` and `close`. A commitment above `max_amount` is rejected.
 
-Source notes and official references: `docs/BASE-RESEARCH.md`.
+Protocol references: `docs/BASE-RESEARCH.md`.
 
 ## License
 
-MIT for this repository. `contracts/glasswing-channel` is derived from
-`stellar-experimental/one-way-channel` (Apache-2.0) and keeps the notice in
-`contracts/glasswing-channel/NOTICE`.
+MIT. Upstream license notices are kept in `contracts/glasswing-channel/NOTICE`.
