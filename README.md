@@ -234,10 +234,8 @@ Stream terminal (`#/terminal`):
 - The live model points at a free keyless OpenAI-compatible endpoint. Replace it with a
   keyed provider for production use. Second mode uses a 1 second timer and 25 words per
   second from the selected source.
-- The x402 scheme `glasswing-channel` is Glasswing's custom channel scheme, modeled on the
-  official `batch-settlement` flow. It is not the official EVM contract and not the official
-  `@x402/stellar` `exact` scheme. A standard x402 Stellar client needs custom scheme
-  registration.
+- The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client
+  needs custom scheme registration for it.
 - Active streams are not persisted across restarts. Settled sessions, receipts, rows, the
   channel total, and the wallet ledger are persisted. On the first session after a restart
   the gateway reads the channel's on-chain withdrawn total, so cumulative claims stay valid.
@@ -271,17 +269,23 @@ contracts/   Soroban channel contract (Rust, soroban-sdk 30)
 docs/        Plan, rubric map, x402 spec, official research, brand
 ```
 
-## Base and x402 prior art
+## Limits and streaming design
 
-The limits structure follows official Coinbase CDP x402 spend controls (per-payment cap,
-cumulative cap, rolling window, allowlists, approaching-limit callbacks, durable `SpendStore`,
-machine-readable error codes), Wallet MCP agent wallet rules (no starter allowance, rolling
-24 hour budget shared across clients, pending reservations, prepaid-channel deposit counts
-once, vouchers do not create another outflow, read-only limit updates), and Base Spend
-Permissions (allowance, spender, token, period, start, end). The streaming UX follows Base
-`x402-stream`: 402 challenge, live meter, protocol trace, walk away mid-answer, receipt, one
-settlement per session, and honest simulation labels. Details and source links:
-`docs/BASE-RESEARCH.md`.
+The agent wallet enforces spend controls before each payment: a per-payment cap, a rolling
+24 hour cumulative cap, network, asset, and payee allowlists, 80% and 95% approaching-limit
+callbacks, an optional durable ledger, and typed error codes. Pending operations reserve the
+full session budget before a stream starts. A wallet with no saved policy is refused, and the
+limits view is read-only.
+
+Streaming uses the x402 v2 `PAYMENT-REQUIRED`, `PAYMENT-SIGNATURE`, and `PAYMENT-RESPONSE`
+headers. A stream starts with a 402 challenge, shows a live meter and protocol trace, accepts
+walk away mid-answer, and sends one receipt with one settlement per session.
+
+The Soroban channel enforces the hard cap on chain: one payee, one token, and a session
+`max_amount` fixed at open. The owner keeps `close_start` and `refund`. The payee keeps
+`settle` and `close`. A commitment above `max_amount` is rejected.
+
+Source notes and official references: `docs/BASE-RESEARCH.md`.
 
 ## License
 
