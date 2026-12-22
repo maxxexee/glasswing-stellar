@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.build.json",
     "start:prod": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:live": "tsx scripts/liveCheck.ts"
   },
   "dependencies": {
     "@stellar/mpp": "^0.7.1",
