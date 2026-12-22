@@ -41,8 +41,10 @@ No wallet, no API key, and no funds are needed for the demo.
    price, item rows, and the channel policy. The Agent wallet limits panel shows the saved
    rolling limit, per-payment cap, spent, pending, remaining, allowed network, and payee.
 5. Open the Pay once page at https://glasswing.run/app/#/paywall and press Pay once. The
-   trace shows the 402 quote, the signed proof, and the paid delivery. The item appears with
-   a receipt, and the wallet ledger gains one 0.002 USDC row.
+   page requests a 402 quote, the demo agent wallet signs that quote, and the page retries
+   with `PAYMENT-SIGNATURE`. The trace shows the 402 quote, the signed proof, and the paid
+   delivery. The item appears with a receipt, and the wallet ledger gains one 0.002 USDC
+   row.
 6. Optional: open the sign-in page and connect Varial, xBull, Albedo, or LOBSTR. The wallet
    signs a one-time challenge and the gateway returns a session bound to that address.
 
@@ -52,10 +54,10 @@ For the local judge path and the proof table, see `docs/DORAHACKS.md`.
 
 | Criterion | Points | Evidence a judge can check |
 | --- | --- | --- |
-| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 83 passed. `npm run check:live`: health, demo stream, demo item, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`. Stream closes and item purchases settle on chain. |
+| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 86 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`. Stream closes and item purchases settle on chain. |
 | Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus x402 v2 spend controls, wallet reservations, and x402 headers. The fixed price paywall is the base x402 path. |
-| Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
-| Code quality | 20 | Pure core and typed boundaries. 31 Rust tests, clippy clean, 83 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py`: 0 errors, 6 length warnings. Limits section and `llms.txt`. |
+| Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, contract-only owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
+| Code quality | 20 | Pure core and typed boundaries. 31 Rust tests, clippy clean, 86 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py`: 0 errors, 46 warnings. Limits section and `llms.txt`. |
 
 ## What works now
 
@@ -65,11 +67,13 @@ Verified on 2026-12-22:
   `cargo test`: 31 passed. Clippy clean. Deployed to testnet at
   `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT` (10 USDC deposit, 1 USDC
   session budget).
-- `server/`: Express gateway with three layers (`npm test`: 83 passed in 13 files;
+- `server/`: Express gateway with three layers (`npm test`: 86 passed in 13 files;
   `npm run typecheck` clean; `npm run check:live` passes against the deployed API):
   - **Paywall layer:** lists fixed price items at 0.002 USDC and serves the base x402 flow:
     402 quote for the exact price, signed item proof, one wallet debit, item delivery, and a
-    success `PAYMENT-RESPONSE` header with the receipt settlement mode and transaction hash.
+    success `PAYMENT-RESPONSE` header with the receipt settlement mode, transaction hash, and
+    full receipt. The Pay once page runs 402 quote, quote-bound demo-wallet signer, and
+    signed retry through this route.
   - **Streaming layer:** signs a real ed25519 `chancmmt` commitment for every delivered token
     or metered second, verifies it, enforces the budget, streams SSE events, settles
     delivered units on walk away, and calls the channel contract `settle` at close with the
@@ -87,9 +91,10 @@ Verified on 2026-12-22:
     the browser disappears or stops sending heartbeats, even when a proxy keeps the origin
     connection open.
 - `frontend/`: Stellar-native dashboard under `/app/` at `https://glasswing.run/app/`:
-  channels list, Pay once page for fixed price items, live demo with per-token or per-second
-  metering, preset prompts, live meter, wallet spending limits panel, payment trace, receipt,
-  and channel detail with payment activity. Uses bundled fonts, plain labels, an interactive
+  channels list, Pay once page for fixed price items using the real 402 quote, demo-wallet
+  sign, and signed retry flow, live demo with per-token or per-second metering, preset
+  prompts, live meter, wallet spending limits panel, payment trace, receipt, and channel
+  detail with payment activity. Uses bundled fonts, plain labels, an interactive
   7-step walkthrough, keyboard focus, a skip link, mobile layout, loading states, and retry
   actions. `npm run build` passes.
 - `site/`: landing and sign-in pages for Stellar and MPP. Sign-in connects Varial, xBull,
@@ -150,7 +155,7 @@ cd server && npm run check:live
 cd frontend && npm run build
 ```
 
-The live check hits health, a heartbeat demo stream, a demo item, an x402 quote, a signed
+The live check hits health, a heartbeat demo stream, the signed x402 item flow, an x402 quote, a signed
 x402 stream, replay rejection, and Horizon confirmation for each on-chain transaction. Run it
 before every deploy. It needs `DEMO_COMMITMENT_SECRET` in `server/.env` or the environment.
 
@@ -167,10 +172,14 @@ Streaming is the metered extension for longer work.
 - A client sends `PAYMENT-SIGNATURE` with a signed `stellar-channel-open` payload and a
   `glasswing.x402.item.open.v1` signature. The server checks quote, expiry, single-use
   `paymentId`, signature, and wallet limits, charges the fixed price once, and returns the
-  item with a success `PAYMENT-RESPONSE` header.
-- `POST /api/demo/item` with `{ "itemId": "..." }` is the trusted demo path. It uses the
-  same wallet limits without an HTTP proof. Each purchase adds one ledger row and one channel
-  activity row with billing mode `item`.
+  item with a success `PAYMENT-RESPONSE` header that includes the full receipt.
+- The dashboard Pay once button uses that signed path. It gets the 402 quote, calls
+  `POST /api/demo/item-proof` with `{ itemId, paymentId }` so the server-held demo agent
+  wallet signs that exact active quote, then retries `GET /api/x402/item` with
+  `PAYMENT-SIGNATURE`.
+- `POST /api/demo/item` with `{ "itemId": "..." }` is the trusted API-only demo path. It
+  uses the same wallet limits without an HTTP proof. Each purchase adds one ledger row and
+  one channel activity row with billing mode `item`.
 - `GET /api/x402/stream?presetId=explain` without payment returns HTTP 402 with a base64
   `PAYMENT-REQUIRED` header. Add `&billingMode=second` for per-second terms. The quote sets
   scheme `glasswing-channel`, CAIP-2 network `stellar:testnet`, testnet USDC SAC, session
@@ -196,9 +205,10 @@ Details and error codes: `docs/X402-LIMITS.md`.
 Pay once page (`#/paywall`):
 
 1. Pick one of two pre-made demo items: an SVG flow diagram or a JSON header reference.
-2. Press Pay once. The trace shows the 402 fixed price request, the signed proof, and the
-   paid delivery. The item appears with a receipt, and the wallet ledger gains one 0.002 USDC
-   row.
+2. Press Pay once. The page gets the 402 fixed price quote, asks the demo agent wallet to
+   sign that quote, and retries with `PAYMENT-SIGNATURE`. The trace shows the 402 fixed
+   price request, the signed proof, and the paid delivery. The item appears with a receipt,
+   and the wallet ledger gains one 0.002 USDC row.
 
 Stream terminal (`#/terminal`):
 
@@ -239,7 +249,8 @@ Stream terminal (`#/terminal`):
   valid.
 - Per-token or per-second pricing is enforced by the gateway before each signature. The
   contract enforces the total budget, one payee, and the owner refund path. Contract tests
-  cover `close_start` and `refund`. A live refund needs an owner signing key on the gateway.
+  cover `close_start` and `refund`. The gateway signs payee settlements only and has no
+  owner refund signing key or refund action; no live refund has been run.
 - Rolling 24 hour wallet limits live off chain in the gateway. Period-based on-chain spend
   permissions are future work.
 - Streaming close and paywall item purchase settle on chain on testnet when
@@ -251,6 +262,7 @@ Stream terminal (`#/terminal`):
 - The demo agent wallet policy is configured by the gateway operator and held by the server.
 
 Full rubric map, proof table, and the 90 second judge path: `docs/DORAHACKS.md`.
+Submission page copy: `docs/BUIDL.md`.
 x402 limits and protocol spec: `docs/X402-LIMITS.md`.
 Protocol references: `docs/BASE-RESEARCH.md`.
 A short machine-readable index for AI reviewers: `llms.txt`.
@@ -286,4 +298,6 @@ Protocol references: `docs/BASE-RESEARCH.md`.
 
 ## License
 
-MIT. Upstream license notices are kept in `contracts/glasswing-channel/NOTICE`.
+MIT. Full text is in `LICENSE`. `contracts/glasswing-channel` uses Apache-2.0; its license
+text is in `contracts/glasswing-channel/LICENSE` and its notice is in
+`contracts/glasswing-channel/NOTICE`.

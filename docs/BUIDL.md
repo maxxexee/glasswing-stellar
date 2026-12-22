@@ -1,0 +1,100 @@
+# Glasswing BUIDL page
+
+Ready-to-paste copy for the DoraHacks project page.
+
+## Project name
+
+Glasswing
+
+## Tagline
+
+x402 payments for AI agents on Stellar: pay once for an item or stream USDC per token or per second inside an on-chain session budget.
+
+## Links
+
+- Live app: https://glasswing.run
+- Dashboard: https://glasswing.run/app/
+- Stream terminal: https://glasswing.run/app/#/terminal
+- Pay once page: https://glasswing.run/app/#/paywall
+- Wallet sign-in: https://glasswing.run/signin.html
+- API health: https://glasswing-stellar-api.brimble.app/api/health
+- Repository: https://github.com/maxxexee/glasswing-stellar
+- Contract explorer: https://stellar.expert/explorer/testnet/contract/CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT
+- x402 protocol spec: https://github.com/maxxexee/glasswing-stellar/blob/main/docs/X402-LIMITS.md
+- Demo video: pending recording
+
+## Idea tier
+
+Wild: Pay per token. Streaming micropayments for AI inference over MPP payment channels, metered by the second or by the token.
+
+Medium fit: Agent wallet with real limits.
+
+## Short description
+
+Glasswing is the x402 payment layer for agents on Stellar. Agents buy fixed price items with one 402 payment, or stream USDC per token or per second to one inference provider through a Soroban payment channel whose session budget is fixed on chain.
+
+## Long description
+
+AI agents need to pay for small pieces of work without handing over an open wallet. Glasswing gives an agent two x402 paths on Stellar:
+
+- Pay once for a fixed price item at 0.002 USDC. The client requests the item, receives HTTP 402 with `PAYMENT-REQUIRED`, signs one item proof, and retries with `PAYMENT-SIGNATURE`. The dashboard uses the same path with the server-held demo agent wallet signing the quote. The gateway verifies the quote, proof, wallet policy, and limits, settles once on the channel, delivers the item, and returns `PAYMENT-RESPONSE`.
+- Stream inference per token or per second. The client reserves a 0.02 USDC session budget, then receives SSE events. Each delivered token or metered second advances one cumulative ed25519 `chancmmt` commitment. Walking away settles only delivered units and releases the rest of the hold. The gateway claims the latest cumulative commitment on chain at close.
+
+The agent wallet saves a rolling 24 hour budget, per-payment cap, network, asset, and payee allowlists, 80% and 95% approaching-limit callbacks, and typed error codes. Wallets need an owner-saved policy before first use. The gateway enforces total session budget, price, and reservation rules. The Soroban channel contract enforces `max_amount`, one payee, one token, and the owner refund path.
+
+## Built on Stellar
+
+- Soroban payment channel contract in Rust with Soroban SDK 30. `settle` and `close` reject commitments above `max_amount` with `Error::CommitmentExceedsBudget`.
+- Testnet USDC Stellar Asset Contract: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`.
+- Stellar ed25519 wallet signatures for x402 item and stream proofs, off-chain commitments, and wallet sign-in.
+- Testnet contract: `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`, deployed at ledger 6362656.
+- Wallet sign-in supports Varial, xBull, Albedo, and LOBSTR.
+
+## How to verify
+
+1. Open https://glasswing.run/app/#/terminal. The demo needs no wallet, API key, or funds. Run a per-token stream, then a per-second stream, and press Walk away mid-answer.
+2. Open https://glasswing.run/app/#/paywall and press Pay once. The browser requests a 402 quote, asks the demo agent wallet to sign the item proof, and retries with `PAYMENT-SIGNATURE`. The real signed x402 path returns the item and a receipt.
+3. Open the Agent wallet limits panel and channel page to see the saved rolling limit, pending holds, ledger rows, prices, and channel policy.
+4. Run the checks:
+
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+cd server && npm test && npm run typecheck
+cd frontend && npm run build
+cd server && npm run check:live
+```
+
+5. Read the contract and settles on Stellar Expert:
+   https://stellar.expert/explorer/testnet/contract/CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT
+
+Proof rows and testnet transactions are in `docs/DORAHACKS.md`.
+
+## Demo and limits
+
+- Testnet only. No real funds. Paywall items are pre-made demo content.
+- The channel contract is unaudited.
+- The live model uses a free keyless OpenAI-compatible endpoint. The adapter works with any keyed OpenAI-compatible provider through `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_NAME`.
+- Second mode releases 25 words on a 1 second gateway timer. With the model adapter, text arrives as one completion before release.
+- The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client needs custom scheme registration for it.
+- Rolling 24 hour wallet limits live off chain in the gateway. The contract enforces the session `max_amount`, payee, token, and owner `close_start` and `refund` calls. The gateway signs payee settlements only; it has no owner refund signing key or refund action. Contract tests cover `close_start` and `refund`; no live refund has been run.
+- Active streams live in memory and end on restart. Settled sessions, receipts, channel rows, and the wallet ledger persist on the live deployment.
+- Wallet sign-in uses real ed25519 signatures and gateway sessions. Browser wallet extension UI flows are untested with a real extension.
+- The demo agent wallet is held by the server operator.
+
+## Licenses
+
+- Repository and gateway: MIT (`LICENSE`).
+- Soroban channel contract: Apache License 2.0 (`contracts/glasswing-channel/LICENSE`), with upstream notice in `contracts/glasswing-channel/NOTICE`.
+
+## Team
+
+- Maxx, GitHub: https://github.com/maxxexee
+
+## Repository structure
+
+- `contracts/glasswing-channel`: Soroban channel contract.
+- `server`: Express gateway with x402, limits, streaming, auth, and Stellar settlement.
+- `frontend`: React dashboard for Pay once, stream terminal, channels, and limits.
+- `site`: landing, sign-in, and standalone preview pages.
+- `docs`: judge map, protocol spec, proof table, and research notes.

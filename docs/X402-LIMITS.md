@@ -16,8 +16,9 @@ per-payment cap, allowlists, and pending reservations, plus the channel policy.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/x402/items` | Public list of fixed price items and demo mode flags. |
-| `GET` | `/api/x402/item?itemId=...` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED` at the exact item price. With `PAYMENT-SIGNATURE` and a valid item proof, returns the item with `PAYMENT-RESPONSE`. |
-| `POST` | `/api/demo/item` | Trusted demo path for one paywall item. Body `{ "itemId": "..." }`. Uses the same wallet limits without an HTTP signature. |
+| `GET` | `/api/x402/item?itemId=...` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED` at the exact item price. With `PAYMENT-SIGNATURE` and a valid item proof, returns the item with `PAYMENT-RESPONSE`, including the full receipt. |
+| `POST` | `/api/demo/item-proof` | Signs one active item quote with the server-held demo agent wallet. Body `{ "itemId": "...", "paymentId": "..." }`. Returns `{ "paymentSignature": "..." }` for the dashboard retry. |
+| `POST` | `/api/demo/item` | Trusted API-only demo path for one paywall item. Body `{ "itemId": "..." }`. Uses the same wallet limits without an HTTP signature. |
 | `GET` | `/api/x402/stream?presetId=...&billingMode=token\|second` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED`. With `PAYMENT-SIGNATURE` and a valid proof, opens the SSE stream. `billingMode` defaults to `token`. |
 | `GET` | `/api/x402/wallet` | Read-only wallet policy, rolling spend, pending holds, and recent ledger rows. |
 | `GET` | `/api/demo/stream?presetId=...&billingMode=token\|second` | Trusted demo path. Uses the same wallet limits without an HTTP signature. `billingMode` defaults to `token`. |
@@ -196,11 +197,16 @@ Server checks before opening a session or delivering an item:
 
 ## Item delivery lifecycle
 
+- The dashboard Pay once button uses the signed flow: `GET /api/x402/item` returns 402 with a
+  quote, the page calls `POST /api/demo/item-proof` with the item and `paymentId`, and the
+  page retries `GET /api/x402/item` with `PAYMENT-SIGNATURE`. The server verifies the signed
+  proof before delivery.
 - HTTP 200 with the item `Content-Type` (`image/svg+xml` or `application/json`).
 - Success `PAYMENT-RESPONSE` is base64 JSON with `success: true`, `transaction` (the channel
-  settle transaction hash when on chain, empty when simulated), `network`, `payer`, and
-  `settlementMode` (`onchain` or `simulated`). With a channel and merchant key, the item
-  commitment is cumulative on the channel and is claimed on the channel contract once.
+  settle transaction hash when on chain, empty when simulated), `network`, `payer`,
+  `settlementMode` (`onchain` or `simulated`), and `receipt` for browser clients. With a
+  channel and merchant key, the item commitment is cumulative on the channel and is claimed
+  on the channel contract once.
 - The exact item price is reserved, captured once, and recorded as one wallet ledger row.
 - The channel activity ledger gets one row with billing mode `item`, unit index 1, and the
   item id. Item and stream close both settle on chain when the gateway has a channel and
@@ -222,15 +228,14 @@ Server checks before opening a session or delivering an item:
   `secondsDelivered`.
 - On a normal close the response also sends `PAYMENT-RESPONSE` as an HTTP trailer with
   `success: true`, `transaction` (tx hash or empty), `network`, `payer`, and `settlementMode`.
-  The `Trailer: PAYMENT-RESPONSE` header is announced before the body. An aborted stream or a
-  failed settlement cannot send the trailer. Node `fetch` does not expose HTTP trailers; raw
-  HTTP clients and the SSE receipt carry the same settlement.
+  The `Trailer: PAYMENT-RESPONSE` header is announced before the body. The final SSE receipt
+  carries the same settlement for browser clients; raw HTTP clients can read the trailer.
 - The wallet ledger gets one confirmed entry per settled session, not one per token or
   second.
 
 ## Spend controls
 
-Mirrors the official CDP `SpendControls` fields where shared:
+Implements these spend controls:
 
 | Field | Glasswing behavior |
 | --- | --- |
@@ -258,13 +263,16 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 
 ## Limits
 
-- Scheme is Glasswing custom (`glasswing-channel`), modeled on `batch-settlement`. It is not
-  the official EVM batch contract and not `@x402/stellar` `exact`.
-- Paywall success sets `PAYMENT-RESPONSE` with the receipt's `settlementMode` and
-  transaction hash. The x402 paid stream sends the same close settlement as a
-  `PAYMENT-RESPONSE` HTTP trailer when the stream closes normally.
+- Scheme is custom to Glasswing (`glasswing-channel`) with `batch-settlement` settlement
+  model. A standard x402 Stellar client needs custom scheme registration for it.
+- Paywall success sets `PAYMENT-RESPONSE` with the receipt's `settlementMode`,
+  transaction hash, and full receipt. The x402 paid stream sends its close settlement in the
+  final SSE receipt and in a `PAYMENT-RESPONSE` HTTP trailer on a normal close.
 - Rolling budget is off chain in the gateway. The contract enforces session `max_amount`,
   one payee, and one token.
+- The gateway signs payee settlements only. Contract tests cover owner `close_start` and
+  `refund`; the gateway has no owner refund signing key or refund action, and no live refund
+  was run.
 - `JsonSpendStore` is single-writer. Multi-process deployments need a shared transactional
   store.
 - Limits are read-only from the API. An operator changes configuration and restarts; an agent
@@ -273,4 +281,9 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
   USDC session budget. Second mode releases 25 words per 1 second timer tick. With the model
   adapter, text arrives in one completion before the stream starts; timing is still the
   gateway timer, not model generation timing.
-- Fixed price items are pre-made demo content, not live generated media.
+- The live model uses a free keyless OpenAI-compatible endpoint. The adapter works with any
+  keyed OpenAI-compatible provider through `MODEL_BASE_URL`, `MODEL_API_KEY`, and
+  `MODEL_NAME`.
+- Paywall items are pre-made demo content.
+- Browser wallet extension sign-in UI flows are untested with a real extension. The signature
+  and session API is verified with generated keys.

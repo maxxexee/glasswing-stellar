@@ -59,9 +59,12 @@ chain.
 
 ## What the demo does today
 
-1. Paywall page calls `GET /api/x402/items` and `POST /api/demo/item`; server reserves and
-   captures the exact item price, records one item row, and returns the item with a receipt.
-   External agents use `GET /api/x402/item?itemId=...` with a signed item proof.
+1. Paywall page loads `GET /api/x402/items`, requests `GET /api/x402/item?itemId=...` for a
+   402 quote, asks the demo agent wallet to sign that quote at `POST /api/demo/item-proof`,
+   and retries `GET /api/x402/item` with `PAYMENT-SIGNATURE`. The server verifies the quote,
+   proof, wallet policy, and limits, settles once, delivers the item, and returns the receipt
+   in `PAYMENT-RESPONSE`. `POST /api/demo/item` remains available as a trusted API-only demo
+   path.
 2. Terminal calls `GET /api/demo/stream?presetId=...&billingMode=token|second`; server
    reserves the session budget from the demo agent wallet, sends 402 challenge terms, and
    streams SSE.
@@ -149,10 +152,10 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 | Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | Base x402 paywall for fixed price items, x402 402 quote and signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 76 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
-| Innovation | 25 | Per-token and per-second MPP commitments plus official-style x402 limits and on-chain session budget. No tranche. |
+| Working product | 30 | Base x402 paywall for fixed price items, browser 402 quote and signed retry flow, x402 signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, 86 server tests, 31 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
+| Innovation | 25 | Per-token and per-second MPP commitments plus x402 spend controls and an on-chain session budget. |
 | Market fit | 25 | AI agent operators paying inference providers with hard cost caps, metered by token or by second, and visible limits. |
-| Code quality | 20 | Pure core, typed boundaries, clippy clean, 76 server tests, slop check, honest limits, llms.txt. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, 86 server tests, slop check, limits docs, llms.txt. |
 
 ## Milestones
 
@@ -162,6 +165,8 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - [x] Stellar-native dashboard: channels, live terminal, meter, trace, receipt.
 - [x] Official x402 spend controls and agent wallet structure, 20 new server tests.
 - [x] x402 v2 quote, signed payment payload, paid stream, wallet limits endpoint and panel.
+- [x] Browser Pay once flow: real 402 quote, quote-bound demo-wallet signer, signed retry,
+      and receipt in `PAYMENT-RESPONSE`.
 - [x] Per-second metering: mode switch, 25-word chunks per second, x402 quote and demo path,
       tests, preview rebuilt.
 - [x] Base x402 fixed price paywall: item catalog, signed item intent, success header,
@@ -177,8 +182,13 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - [x] Optional OpenAI-compatible model adapter (`MODEL_BASE_URL`, `MODEL_API_KEY`).
 - [x] Durable state file for settled sessions, receipts, rows, and channel total
       (`DEMO_STATE_PATH`).
-- [x] Browser wallet connect on `site/signin.html` for Varial, xBull, Albedo, and LOBSTR.
-- [ ] Public URL, demo video, BUIDL page, filled proof table.
+- [x] Browser wallet connect on `site/signin.html` for Varial, xBull, Albedo, and LOBSTR,
+      with nonce challenge signing and gateway sessions.
+- [x] Public URL and filled proof table.
+- [x] BUIDL page copy in `docs/BUIDL.md`.
+- [x] MIT and contract Apache-2.0 license files.
+- [ ] Demo video recording.
+- [ ] DoraHacks project submission.
 
 ## Testnet state
 
@@ -199,8 +209,14 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - Output is scripted unless the optional model adapter is configured.
 - Session storage is in memory unless `DEMO_STATE_PATH` is set. Active streams are not
   persisted. Optional wallet spend ledger persists to JSON for one writer.
-- Wallet sign-in connects a browser wallet and stores the public key locally. It does not
-  sign a login challenge or create a gateway session.
-- Rolling period limit is off chain.
+- Wallet sign-in signs a one-time challenge and creates a gateway session. The API is
+  verified with generated keys. Browser wallet extension UI flows are untested with a real
+  extension.
+- Refund is contract-only. Contract tests cover `close_start` and `refund`; the gateway has
+  no owner refund signing key or refund action and no live refund was run.
+- Rolling 24 hour wallet limit is off chain. Period-based on-chain spend permissions are
+  future work.
+- The live model uses a free keyless OpenAI-compatible endpoint. The adapter supports keyed
+  providers.
 - x402 scheme is custom to Glasswing.
 - Demo wallet is server configured and server held.

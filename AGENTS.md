@@ -16,6 +16,7 @@ Terminal: http://127.0.0.1:5173/app/#/terminal
 
 x402 endpoints: `GET /api/x402/items` lists fixed price items; `GET /api/x402/item?itemId=mpp-flow`
 and `GET /api/x402/stream?presetId=explain` return 402 with `PAYMENT-REQUIRED`;
+`POST /api/demo/item-proof` signs an active item quote with the demo agent wallet;
 `GET /api/x402/wallet` is the read-only limits view.
 Limits and x402 structure: `server/src/x402/`, `docs/X402-LIMITS.md`, `docs/BASE-RESEARCH.md`.
 
@@ -30,8 +31,12 @@ The env names are:
 - `CHANNEL_CONTRACT`, `MERCHANT_ADDRESS`, `OWNER_ADDRESS`, `COMMITMENT_PUBLIC_KEY`,
   `MPP_SECRET_KEY`, `MERCHANT_SECRET_KEY` (merchant key pays fees and authorizes on-chain
   settle; without it, or without `CHANNEL_CONTRACT`, close stays simulated)
-- `DEMO_BUDGET_USDC`, `DEMO_TOKEN_INTERVAL_MS`
+- `DEMO_BUDGET_USDC`, `DEMO_TOKEN_INTERVAL_MS`, `DEMO_SECOND_INTERVAL_MS`,
+  `DEMO_WORDS_PER_SECOND`, `DEMO_HEARTBEAT_TIMEOUT_MS`
 - `DEMO_COMMITMENT_SECRET`, `DEMO_CHANNEL_ADDRESS` (optional, local demo only)
+- `DEMO_STATE_PATH` (optional JSON state for settled views, receipts, rows, and channel total)
+- `MODEL_BASE_URL`, `MODEL_API_KEY`, `MODEL_NAME`, `MODEL_TIMEOUT_MS` (optional
+  OpenAI-compatible model adapter)
 - `X402_MAX_PER_PAYMENT_USDC` (optional, defaults to `DEMO_BUDGET_USDC`)
 - `X402_MAX_CUMULATIVE_USDC` (default `1`), `X402_MAX_CUMULATIVE_WINDOW` (default `24h`)
 - `X402_SPEND_STORE_PATH` (optional JSON ledger, one writer process)

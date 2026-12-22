@@ -33,28 +33,25 @@ cargo test
 Current result: 31 tests pass, including the upstream suite plus exact-cap, over-cap,
 close-over-cap, and cross-channel replay tests.
 
-## Deploy sketch (next step)
+## Deployment
+
+The contract is deployed on Stellar testnet at
+`CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`, with a 10 USDC deposit and a
+1 USDC `max_amount` session budget. The contract deploy and constructor ran in one
+transaction at ledger 6362656:
+https://stellar.expert/explorer/testnet/tx/9fe797c749b5efdbbc9a7f24344e9deac11a019aa0c8124e0e617861cce4914d
+
+The gateway settles stream closes and item purchases through the contract when
+`CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. The owner keeps `close_start` and
+`refund`; the payee keeps `settle` and `close`.
+
+## Build command
 
 ```sh
 stellar contract build --manifest-path contracts/glasswing-channel/Cargo.toml
-stellar contract deploy \
-  --wasm target/wasm32v1-none/release/glasswing_channel.wasm \
-  --network testnet \
-  --source <deployer-key> \
-  -- \
-  --token <USDC SAC> \
-  --from <owner G...> \
-  --commitment_key <32 byte hex key> \
-  --to <payee G...> \
-  --amount <deposit in base units> \
-  --max_amount <session budget in base units> \
-  --refund_waiting_period <ledgers>
 ```
-
-The deploy is not done yet. The demo receipt marks its close as SIMULATED until this step is
-run and wired into the gateway.
 
 ## Attribution
 
-See `NOTICE`. Derived from `stellar-experimental/one-way-channel`, Apache License 2.0.
+See `NOTICE` for attribution and changes, and `LICENSE` for the Apache License 2.0 text.
 Unaudited. Do not use with real funds.
