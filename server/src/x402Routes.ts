@@ -69,7 +69,11 @@ function itemHandler(service: X402StreamService) {
         .status(200)
         .set(
           PAYMENT_RESPONSE_HEADER,
-          service.successHeader(purchase.receipt.walletAddress, purchase.receipt.settlement),
+          service.successHeader(
+            purchase.receipt.walletAddress,
+            purchase.receipt.settlement,
+            purchase.receipt,
+          ),
         )
         .set("Content-Type", purchase.item.mimeType)
         .send(purchase.content);

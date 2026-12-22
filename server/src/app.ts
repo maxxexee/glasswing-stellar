@@ -36,6 +36,7 @@ const corsMiddleware = (req: Request, res: Response, next: () => void): void => 
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,PAYMENT-SIGNATURE");
+    res.setHeader("Access-Control-Expose-Headers", "PAYMENT-REQUIRED, PAYMENT-RESPONSE");
   }
   if (req.method === "OPTIONS") {
     res.sendStatus(204);

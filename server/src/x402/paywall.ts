@@ -15,12 +15,14 @@ import type {
   PaywallReceipt,
 } from "../types.js";
 import { ChallengeBook } from "./challenges.js";
-import { itemIntentFor, verifyItemIntent } from "./itemIntent.js";
-import { decodePaymentHeader, sameRequirement } from "./protocol.js";
+import { itemIntentFor, verifyItemIntent, type ItemIntent } from "./itemIntent.js";
+import { decodePaymentHeader, encodeHeader, sameRequirement } from "./protocol.js";
 import {
   GLASSWING_SCHEME,
   SETTLEMENT_MODEL,
   SpendControlError,
+  X402_VERSION,
+  type PaymentPayload,
   type PaymentRequired,
   type PaymentRequirement,
   type PaymentResource,
@@ -41,6 +43,7 @@ export type PaywallOptions = {
   decimals: number;
   priceUsdc: string;
   now: () => number;
+  signItemIntent: (intent: ItemIntent) => string;
 };
 
 export class Paywall {
@@ -56,6 +59,7 @@ export class Paywall {
   private readonly priceUsdc: string;
   private readonly priceUnits: bigint;
   private readonly now: () => number;
+  private readonly signItemIntent: (intent: ItemIntent) => string;
 
   constructor(options: PaywallOptions) {
     this.demo = options.demo;
@@ -69,6 +73,7 @@ export class Paywall {
     this.priceUsdc = options.priceUsdc;
     this.priceUnits = pricePerItemUnits(options.priceUsdc, options.decimals);
     this.now = options.now;
+    this.signItemIntent = options.signItemIntent;
     for (const item of PAYWALL_ITEMS) this.items.set(item.id, item);
   }
 
@@ -144,6 +149,35 @@ export class Paywall {
     const item = this.items.get(itemId);
     if (!item) return null;
     return this.deliver(item, this.wallet, this.requirementFor(item), randomUUID());
+  }
+
+  /** Signs one active item quote with the server-held demo wallet for the dashboard flow. */
+  signDemoItem(itemId: string, paymentId: string): string {
+    const challenge = this.challenges.get(paymentId);
+    if (!challenge || challenge.scope.kind !== "item" || challenge.scope.itemId !== itemId) {
+      throw new SpendControlError("challenge_invalid", "No open item quote matches that paymentId.", {
+        payer: this.wallet.address,
+      });
+    }
+    if (challenge.requirement.extra.paymentId !== paymentId) {
+      throw new SpendControlError("challenge_invalid", "paymentId does not match the quote.", {
+        payer: this.wallet.address,
+      });
+    }
+    const resourceUrl = challenge.paymentRequired.resource.url;
+    const intent = itemIntentFor(challenge.requirement, resourceUrl);
+    const payload: PaymentPayload = {
+      x402Version: X402_VERSION,
+      resource: challenge.paymentRequired.resource,
+      accepted: challenge.requirement,
+      payload: {
+        type: "stellar-channel-open",
+        wallet: this.wallet.address,
+        nonce: paymentId,
+        signature: this.signItemIntent(intent),
+      },
+    };
+    return encodeHeader(payload);
   }
 
   private async deliver(

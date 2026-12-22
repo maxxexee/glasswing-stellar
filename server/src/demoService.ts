@@ -38,6 +38,7 @@ import {
   type SessionStore,
 } from "./sessionStore.js";
 import type { ChannelQuery } from "./store.js";
+import { signItemIntent, type ItemIntent } from "./x402/itemIntent.js";
 import type {
   BillingMode,
   ChallengeEvent,
@@ -411,6 +412,11 @@ export class DemoGateway implements ChannelQuery {
    * claims it on chain when a settler is configured. A live stream and an item
    * purchase cannot share the channel, so either one in flight rejects the call.
    */
+  /** Signs one fixed price item open intent with the demo agent wallet key. */
+  signItemOpen(intent: ItemIntent): string {
+    return signItemIntent(this.commitmentSecret, intent);
+  }
+
   async settleItem(input: ItemSaleInput): Promise<ItemSale> {
     if (this.activeSessionId !== null || this.startingSession) throw new ChannelBusyError();
     if (this.itemInFlight) {

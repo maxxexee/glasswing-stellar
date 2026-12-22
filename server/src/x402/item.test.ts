@@ -10,8 +10,10 @@ import {
   walletView,
 } from "./httpHarness.js";
 import {
+  PAYMENT_REQUIRED_HEADER,
   PAYMENT_RESPONSE_HEADER,
   PAYMENT_SIGNATURE_HEADER,
+  type PaymentRequired,
 } from "./types.js";
 
 afterEach(closeHarnesses);
@@ -207,5 +209,72 @@ describe("x402 fixed price paywall item", () => {
     const row = rows.streams.find((entry) => entry.billingMode === "item");
     expect(row?.itemId).toBe("x402-headers");
     expect(row?.cumulativeUsdc).toBe("0.002");
+  });
+
+  it("completes the dashboard flow through 402, quote-bound demo signing, and signed retry", async () => {
+    const harness = await startHarness();
+    const path = "/api/x402/item?itemId=mpp-flow";
+    const quoteResponse = await fetch(`${harness.base}${path}`);
+    expect(quoteResponse.status).toBe(402);
+    const required = decodeResponse(
+      quoteResponse.headers.get(PAYMENT_REQUIRED_HEADER) ?? "",
+    ) as unknown as PaymentRequired;
+    const paymentId = required.accepts[0]?.extra.paymentId;
+    expect(typeof paymentId).toBe("string");
+
+    const proofResponse = await fetch(`${harness.base}/api/demo/item-proof`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId: "mpp-flow", paymentId }),
+    });
+    expect(proofResponse.status).toBe(200);
+    const proof = (await proofResponse.json()) as { paymentSignature: string };
+
+    const paidResponse = await fetch(`${harness.base}${path}`, {
+      headers: { [PAYMENT_SIGNATURE_HEADER]: proof.paymentSignature },
+    });
+    expect(paidResponse.status).toBe(200);
+    expect(paidResponse.headers.get("content-type")).toContain("image/svg+xml");
+    const settlement = decodeResponse(paidResponse.headers.get(PAYMENT_RESPONSE_HEADER) ?? "");
+    const receipt = settlement.receipt as {
+      id: string;
+      itemId: string;
+      settlement: { mode: string };
+      commitment: { amountUnits: string };
+    };
+    expect(settlement.success).toBe(true);
+    expect(receipt.id).toBe(paymentId);
+    expect(receipt.itemId).toBe("mpp-flow");
+    expect(receipt.settlement.mode).toBe("simulated");
+    expect(receipt.commitment.amountUnits).toBe("20000");
+    expect(await paidResponse.text()).toContain("<svg");
+
+    const wallet = await walletView(harness);
+    expect(wallet.spend.spentInWindowUsdc).toBe("0.002");
+    expect(wallet.ledger).toHaveLength(1);
+  });
+
+  it("refuses a demo proof request without a matching open item quote", async () => {
+    const harness = await startHarness();
+    const response = await fetch(`${harness.base}/api/demo/item-proof`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId: "mpp-flow", paymentId: "unknown" }),
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe("challenge_invalid");
+    expect((await walletView(harness)).ledger).toHaveLength(0);
+  });
+
+  it("exposes x402 headers to allowed browser origins", async () => {
+    const harness = await startHarness();
+    const response = await fetch(`${harness.base}/api/x402/item?itemId=mpp-flow`, {
+      headers: { Origin: "https://glasswing.run" },
+    });
+    expect(response.status).toBe(402);
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://glasswing.run");
+    expect(response.headers.get("access-control-expose-headers")).toBe(
+      "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+    );
   });
 });

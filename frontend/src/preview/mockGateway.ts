@@ -23,7 +23,7 @@ import {
   PROVIDER,
   type ChannelApiDeps,
 } from "./channelApi.js";
-import { jsonResponse } from "./http.js";
+import { headerValue, jsonResponse } from "./http.js";
 import {
   PRESETS,
   PRESET_SECONDS,
@@ -31,9 +31,10 @@ import {
   WORDS_PER_SECOND,
 } from "./presets.js";
 import {
-  buyPreviewItem,
-  itemIdFromBody,
   paywallInfo,
+  previewItemProof,
+  previewItemPurchase,
+  previewItemQuote,
   type PaywallDeps,
 } from "./previewPaywall.js";
 import { formatUnits } from "./units.js";
@@ -436,8 +437,15 @@ function handleApi(url: URL, init?: RequestInit): Response {
   if (method === "GET" && path === "/api/x402/items") {
     return jsonResponse(paywallInfo(SIMULATED_NOTE));
   }
-  if (method === "POST" && path === "/api/demo/item") {
-    return buyPreviewItem(itemIdFromBody(init?.body), paywallDeps());
+  if (method === "GET" && path === "/api/x402/item") {
+    const itemId = url.searchParams.get("itemId") ?? "";
+    const signature = headerValue(init?.headers, "PAYMENT-SIGNATURE");
+    return signature
+      ? previewItemPurchase(itemId, signature, paywallDeps())
+      : previewItemQuote(itemId, paywallDeps());
+  }
+  if (method === "POST" && path === "/api/demo/item-proof") {
+    return previewItemProof(init?.body, paywallDeps());
   }
   if (method === "GET" && path === "/api/x402/wallet") return jsonResponse(wallet.view());
   const channelResponse = handleChannelApi(method, path, url, channelDeps());

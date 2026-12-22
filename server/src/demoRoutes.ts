@@ -44,6 +44,28 @@ function settleHandler(service: X402StreamService) {
   };
 }
 
+function itemProofHandler(service: X402StreamService) {
+  return (req: Request, res: Response): void => {
+    const body = req.body as { itemId?: unknown; paymentId?: unknown } | undefined;
+    const itemId = typeof body?.itemId === "string" ? body.itemId : "";
+    const paymentId = typeof body?.paymentId === "string" ? body.paymentId : "";
+    if (!service.paywall.hasItem(itemId)) {
+      sendError(res, 400, "invalid_item", "Pick an item from GET /api/x402/items.");
+      return;
+    }
+    try {
+      const paymentSignature = service.paywall.signDemoItem(itemId, paymentId);
+      res.json({ paymentSignature });
+    } catch (error) {
+      if (error instanceof SpendControlError) {
+        res.status(400).json({ code: error.code, message: error.message, details: error.details });
+        return;
+      }
+      throw error;
+    }
+  };
+}
+
 export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402StreamService): void {
   app.get("/api/demo", (_req: Request, res: Response) => {
     res.json(demo.info());
@@ -79,6 +101,7 @@ export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402St
       throw error;
     }
   });
+  app.post("/api/demo/item-proof", itemProofHandler(x402));
   app.post("/api/demo/item", async (req: Request, res: Response) => {
     const body = req.body as { itemId?: unknown } | undefined;
     const itemId = typeof body?.itemId === "string" ? body.itemId : "";

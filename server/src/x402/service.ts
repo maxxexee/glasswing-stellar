@@ -11,6 +11,7 @@ import type {
   ChallengeEvent,
   DemoPreset,
   Network,
+  PaywallReceipt,
   ReceiptEvent,
   SettlementView,
 } from "../types.js";
@@ -145,6 +146,7 @@ export class X402StreamService {
       decimals: this.decimals,
       priceUsdc: config.PRICE_PER_ITEM_USDC,
       now,
+      signItemIntent: (intent) => demo.signItemOpen(intent),
     });
   }
 
@@ -249,13 +251,18 @@ export class X402StreamService {
   }
 
   /** Encodes a delivered item. Mode and transaction hash come from the item settlement. */
-  successHeader(payer: string, settlement: Pick<SettlementView, "mode" | "txHash">): string {
+  successHeader(
+    payer: string,
+    settlement: Pick<SettlementView, "mode" | "txHash">,
+    receipt?: PaywallReceipt,
+  ): string {
     return encodeHeader({
       success: true,
       transaction: settlement.txHash ?? "",
       network: this.network,
       payer,
       settlementMode: settlement.mode,
+      ...(receipt ? { receipt } : {}),
     });
   }
 

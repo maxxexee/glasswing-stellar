@@ -11,6 +11,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { openIntentFor, signOpenIntent } from "../src/x402/protocol.js";
 import {
   PAYMENT_REQUIRED_HEADER,
+  PAYMENT_RESPONSE_HEADER,
   PAYMENT_SIGNATURE_HEADER,
   X402_VERSION,
   type PaymentPayload,
@@ -258,17 +259,31 @@ async function runDemoChecks(base: string, txs: TxRef[]): Promise<Health> {
   txs.push({ label: "demo stream", hash: requireOnchain(stream.receipt, "demo stream") });
   out(`  ok stream: ${stream.tokens} tokens, ${stream.receipt.committedUsdc} USDC, ${stream.receipt.outcome}`);
 
-  const itemResponse = await fetch(`${base}/api/demo/item`, {
+  const itemPath = `${base}/api/x402/item?itemId=mpp-flow`;
+  const quoteResponse = await fetch(itemPath);
+  assert(quoteResponse.status === 402, `x402 item quote returned HTTP ${quoteResponse.status}.`);
+  const quote = decodeHeader<PaymentRequired>(quoteResponse.headers.get(PAYMENT_REQUIRED_HEADER));
+  const paymentId = quote.accepts[0]?.extra.paymentId;
+  assert(typeof paymentId === "string", "x402 item quote has no paymentId.");
+  const proofResponse = await fetch(`${base}/api/demo/item-proof`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ itemId: "mpp-flow" }),
+    body: JSON.stringify({ itemId: "mpp-flow", paymentId }),
   });
-  assert(itemResponse.status === 200, `Demo item returned HTTP ${itemResponse.status}.`);
-  const itemBody = (await itemResponse.json()) as {
-    purchase: { receipt: { priceUsdc: string; settlement: { mode: string; txHash: string | null } } };
-  };
-  txs.push({ label: "demo item", hash: requireOnchain(itemBody.purchase.receipt, "demo item") });
-  out(`  ok item: ${itemBody.purchase.receipt.priceUsdc} USDC`);
+  assert(proofResponse.status === 200, `Item proof returned HTTP ${proofResponse.status}.`);
+  const proof = (await proofResponse.json()) as { paymentSignature?: unknown };
+  assert(typeof proof.paymentSignature === "string", "Item proof returned no paymentSignature.");
+  const paidResponse = await fetch(itemPath, {
+    headers: { [PAYMENT_SIGNATURE_HEADER]: proof.paymentSignature },
+  });
+  assert(paidResponse.status === 200, `x402 item returned HTTP ${paidResponse.status}.`);
+  const settlement = decodeHeader<{
+    success?: boolean;
+    receipt?: { priceUsdc: string; settlement: { mode: string; txHash: string | null } };
+  }>(paidResponse.headers.get(PAYMENT_RESPONSE_HEADER));
+  assert(settlement?.success === true && settlement.receipt, "x402 item returned no receipt.");
+  txs.push({ label: "x402 item", hash: requireOnchain(settlement.receipt, "x402 item") });
+  out(`  ok x402 item: ${settlement.receipt.priceUsdc} USDC`);
   return health;
 }
 

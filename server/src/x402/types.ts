@@ -1,5 +1,7 @@
 /** Shared types for the x402 limits layer. Field names follow the Coinbase CDP x402 SDK. */
 
+import type { PaywallReceipt } from "../types.js";
+
 export const X402_VERSION = 2 as const;
 export const PAYMENT_REQUIRED_HEADER = "PAYMENT-REQUIRED";
 export const PAYMENT_SIGNATURE_HEADER = "PAYMENT-SIGNATURE";
@@ -130,6 +132,8 @@ export type SettlementResponse = {
   payer: string;
   /** Set only on success headers. Simulated means no on-chain close exists yet. */
   settlementMode?: "simulated" | "onchain";
+  /** Full item receipt on fixed price item delivery, so browser clients can render it. */
+  receipt?: PaywallReceipt;
 };
 
 export type LedgerEntry = {
