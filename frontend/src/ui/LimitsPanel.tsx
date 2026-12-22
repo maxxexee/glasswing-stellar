@@ -58,6 +58,11 @@ function LimitRules({ limits }: { limits: WalletLimits }) {
   const networks = limits.policy.allowedNetworks.join(", ") || "any";
   return (
     <dl className="rules compact">
+      {limits.identity ? (
+        <Rule label="Signed wallet">
+          <code title={limits.identity.address}>{shortAddress(limits.identity.address)}</code>
+        </Rule>
+      ) : null}
       <Rule label="Demo wallet">
         <code title={limits.wallet.address}>{shortAddress(limits.wallet.address)}</code>
       </Rule>
