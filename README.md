@@ -54,14 +54,14 @@ For the local judge path and the proof table, see `docs/DORAHACKS.md`.
 
 | Criterion | Points | Evidence a judge can check |
 | --- | --- | --- |
-| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 103 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
+| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 103 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 4 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
 | Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus x402 v2 spend controls, wallet reservations, and x402 headers. The fixed price paywall is the base x402 path. |
 | Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, contract-only owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
-| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 103 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed source and docs files: 0 errors, 32 warnings. Limits section and `llms.txt`. |
+| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 103 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed source and docs files: 0 errors. Limits section and `llms.txt`. |
 
 ## What works now
 
-Verified on 2026-12-22:
+Verified on 2026-12-23:
 
 - `contracts/glasswing-channel`: Soroban channel with `max_amount` plus a `PolicyConfig`
   with per-payment cap, fixed-period cap and bucket state, merchant cap, one-entry allowlist,
@@ -73,7 +73,7 @@ Verified on 2026-12-22:
   Deploy ledger 6383364:
   https://stellar.expert/explorer/testnet/tx/2fc6e4b8da70360554fb9bbd568449b288809fc0386e8b2e90b2a2be45f75da9
   See `docs/FEES.md`.
-- `server/`: Express gateway with three layers plus merchant and relay routes (`npm test`: 95
+- `server/`: Express gateway with three layers plus merchant and relay routes (`npm test`: 103
   passed in 15 files;
   `npm run typecheck` clean; `npm run check:live` passes against the deployed API):
   - **Paywall layer:** lists fixed price items at 0.002 USDC and serves the base x402 flow:
