@@ -105,12 +105,13 @@ Fill each row when the step is done. Empty rows stay empty in the submission unt
 | Settle transaction, demo stream | 50 tokens, 0.005 USDC paid on the new channel: https://stellar.expert/explorer/testnet/tx/66822bade237686071276b0b9536badc8b947af6c4cfd5b1bcc5fedc4acdfc8b (ledger 6399049) |
 | Settle transaction, x402 item | 0.002 USDC paid for `mpp-flow`: https://stellar.expert/explorer/testnet/tx/f5b6eb449f2ff9862e8f45b3cd3e83a420b1999939184b530e2275a5ad5baa23 (ledger 6399050) |
 | Settle transaction, signed x402 stream | 75 tokens, 0.0075 USDC paid: https://stellar.expert/explorer/testnet/tx/3d25284040a6c3c5100c07eb3b02874cc52cce97d519653135a2b56c999a802c (ledger 6399053) |
+| Settle transaction, custom live prompt stream | 30 tokens, 0.003 USDC paid for prompt "Explain Stellar payment channels in one short sentence.": https://stellar.expert/explorer/testnet/tx/b99be4c733d59ea8584757fa1228f27f96c31c9032a9cd520aed76b646e59d1f (ledger 6399785) |
 | Fee accrual state | `withdrawn` 3632000 and `merchant_paid` 3632000 base units, `accrued_fee` 9079 base units, `period_spent` 3632000, channel `balance` 96368000; read with `stellar contract invoke` on the new channel |
 | Gateway tests | 103 passed locally (Vitest), typecheck clean |
 | Contract tests | 43 passed locally (cargo test) |
 | Clippy | clean (`cargo clippy --all-targets -- -D warnings`) |
 | Frontend build | passes (`npm run build`) |
-| Live check | passes (`npm run check:live`): health, live model and custom prompt flags, demo stream, custom live prompt stream, signed x402 item flow (402 quote, demo-wallet proof, signed retry, 0.002 USDC item), x402 quote, signed x402 stream, replay rejection, Horizon confirmations |
+| Live check | passes (`npm run check:live`, 2026-12-23): health, live model and custom prompt flags, demo stream, custom live prompt stream, signed x402 item flow (402 quote, demo-wallet proof, signed retry, 0.002 USDC item), x402 quote, signed x402 stream, replay rejection, 4 Horizon confirmations |
 | Standalone preview | rebuilt (`site/dashboard.html`, 436 KB; self-hosted fonts, mock data labelled Preview mode, Pay once page, Merchant chat page, per-token and per-second modes, interactive 8-step walkthrough) |
 | Policy and fee contract tests | `cargo test`: per-payment cap, fixed-period cap and bucket reset, merchant cap, session expiry, session rotate and revoke, recovery delay and cancel, fee accrual, sweep, waiver on close and refund |
 | Merchant records and chat | `server/src/merchant.test.ts`: signed record verification, invalid proof refusal, verified demo merchant list, chat delivery through the real 402 quote, wallet proof, and signed retry flow |
