@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { CUSTOM_PRESET_ID } from "../api/stream.js";
 import type { BillingMode, DemoInfo, DemoPreset } from "../api/types.js";
 import { GuidedTour } from "../ui/GuidedTour.js";
 import { Notice } from "../ui/Notice.js";
@@ -7,6 +8,7 @@ import { LimitsPanel } from "../ui/LimitsPanel.js";
 import { MeterPanel } from "../ui/MeterPanel.js";
 import { ModeBanner } from "../ui/ModeBanner.js";
 import { PresetPicker } from "../ui/PresetPicker.js";
+import { ProofStrip } from "../ui/ProofStrip.js";
 import { ReceiptPanel, ReceiptPlaceholder } from "../ui/ReceiptPanel.js";
 import { TracePanel } from "../ui/TracePanel.js";
 import { TERMINAL_TOUR } from "../ui/terminalTour.js";
@@ -38,6 +40,12 @@ type ControlsProps = {
   modeHint: string;
   running: boolean;
   settled: boolean;
+  promptEnabled: boolean;
+  promptMaxChars: number;
+  prompt: string;
+  canStart: boolean;
+  runLabel: string;
+  onPromptChange: (value: string) => void;
   onSelect: (id: string) => void;
   onModeChange: (mode: BillingMode) => void;
   onRun: () => void;
@@ -58,8 +66,9 @@ function TerminalHeader({
         <div className="eyebrow">Live demo</div>
         <h1>Pay per token or second. Walk away any time.</h1>
         <p className="lede">
-          Pick a meter. Each token or second adds a signed payment proof. The gateway verifies
-          each proof before it releases the next unit, and the stream stops at the session budget.
+          Ask the live model your own question, or pick a reproducible preset. Each token or
+          second adds a signed payment proof. The gateway verifies each proof before it releases
+          the next unit, and the stream stops at the session budget.
         </p>
       </div>
       {!showGuide ? (
@@ -71,9 +80,55 @@ function TerminalHeader({
   );
 }
 
+type PromptFieldProps = {
+  enabled: boolean;
+  maxChars: number;
+  value: string;
+  running: boolean;
+  onChange: (value: string) => void;
+};
+
+function LivePromptField(props: PromptFieldProps) {
+  if (!props.enabled) return null;
+  return (
+    <div className="prompt-row" data-tour="prompt">
+      <label className="prompt-label" htmlFor="live-prompt">
+        Ask the live model anything
+      </label>
+      <div className="prompt-line">
+        <input
+          id="live-prompt"
+          type="text"
+          className="prompt-input"
+          value={props.value}
+          maxLength={props.maxChars}
+          placeholder="Type a question. The model writes the answer live."
+          onChange={(event) => props.onChange(event.target.value)}
+          disabled={props.running}
+          autoComplete="off"
+        />
+        <span className="hint">
+          {props.value.length}/{props.maxChars}
+        </span>
+      </div>
+      <p className="hint">
+        Each word the model writes adds one signed payment proof. Leave this empty to run a
+        reproducible preset below.
+      </p>
+    </div>
+  );
+}
+
 function TerminalControls(props: ControlsProps) {
   return (
     <>
+      <LivePromptField
+        enabled={props.promptEnabled}
+        maxChars={props.promptMaxChars}
+        value={props.prompt}
+        running={props.running}
+        onChange={props.onPromptChange}
+      />
       <div className="mode-row">
         <div className="mode-switch" role="group" aria-label="Billing mode" data-tour="mode">
           <button
@@ -100,6 +155,7 @@ function TerminalControls(props: ControlsProps) {
       <PresetPicker
         presets={props.presets}
         selected={props.activeId}
+        legend={props.promptEnabled ? "Or pick a reproducible test" : "Choose a prompt"}
         disabled={props.running}
         onSelect={props.onSelect}
       />
@@ -109,9 +165,9 @@ function TerminalControls(props: ControlsProps) {
           className="btn primary"
           data-tour="start"
           onClick={props.onRun}
-          disabled={!props.activeId || props.running}
+          disabled={!props.canStart || props.running}
         >
-          {props.running ? <><span className="spinner" aria-hidden="true" /> Streaming</> : "Start stream"}
+          {props.running ? <><span className="spinner" aria-hidden="true" /> Streaming</> : props.runLabel}
         </button>
         {props.running ? (
           <button type="button" className="btn danger" onClick={props.onWalk}>
@@ -164,8 +220,8 @@ function StreamCard({
       >
         {output || (
           <span className="terminal-placeholder">
-            Pick a meter and a prompt, then press Start stream. Use Walk away to stop early
-            and pay only for {unit}s received.
+            Type a question and ask the live model, or pick a preset. Use Walk away to stop
+            early and pay only for {unit}s received.
           </span>
         )}
         {running ? <span className="terminal-cursor" aria-hidden="true" /> : null}
@@ -216,6 +272,49 @@ function TerminalLayout({
   );
 }
 
+function TerminalStatus({
+  info,
+  error,
+  streamError,
+  receipt,
+  billingMode,
+  tourOpen,
+  onRetry,
+  onCloseGuide,
+}: {
+  info: DemoInfo | null;
+  error: string | null;
+  streamError: string | null;
+  receipt: ReturnType<typeof useTerminal>["receipt"];
+  billingMode: BillingMode;
+  tourOpen: boolean;
+  onRetry: () => void;
+  onCloseGuide: () => void;
+}) {
+  return (
+    <>
+      {error ? (
+        <Notice kind="error" title="Could not load the demo">
+          {error}
+          <div className="notice-actions">
+            <button type="button" className="btn sm" onClick={onRetry}>
+              Try again
+            </button>
+          </div>
+        </Notice>
+      ) : null}
+      {streamError ? (
+        <Notice kind="error" title="The stream stopped">
+          {streamError}
+        </Notice>
+      ) : null}
+      {info ? <ProofStrip info={info} receipt={receipt} /> : null}
+      {info ? <ModeBanner info={info} billingMode={billingMode} /> : null}
+      {tourOpen ? <GuidedTour steps={TERMINAL_TOUR} onClose={onCloseGuide} /> : null}
+    </>
+  );
+}
+
 function modeHintFor(info: DemoInfo | null, billingMode: BillingMode): string {
   if (!info) return "";
   return billingMode === "second"
@@ -230,15 +329,23 @@ function useTerminalPage(onMutated: () => void, refreshNonce: number) {
     `${terminal.phase}:${terminal.receipt?.id ?? ""}:${refreshNonce}`,
   );
   const [selected, setSelected] = useState("explain");
+  const [prompt, setPrompt] = useState("");
   const [billingMode, setBillingMode] = useState<BillingMode>("token");
   const presets = demo.info?.presets ?? [];
+  const promptEnabled = demo.info?.prompt.enabled ?? false;
+  const promptMaxChars = demo.info?.prompt.maxChars ?? 500;
   const activeId = presets.some((preset) => preset.id === selected)
     ? selected
     : presets[0]?.id ?? "";
+  const usingPrompt = promptEnabled && prompt.trim() !== "";
   const running = terminal.phase === "streaming";
   const start = async () => {
-    if (!activeId) return;
-    await terminal.run(activeId, billingMode);
+    if (usingPrompt) {
+      await terminal.run(CUSTOM_PRESET_ID, billingMode, prompt.trim());
+    } else {
+      if (!activeId) return;
+      await terminal.run(activeId, billingMode);
+    }
     onMutated();
   };
   const walk = async () => {
@@ -250,6 +357,13 @@ function useTerminalPage(onMutated: () => void, refreshNonce: number) {
     setBillingMode(next);
     if (terminal.phase !== "idle") terminal.reset();
   };
+  const choosePreset = (id: string) => {
+    setSelected(id);
+    if (prompt !== "") setPrompt("");
+  };
+  const changePrompt = (value: string) => {
+    setPrompt(value);
+  };
   const displayPresets = presets.map((preset) =>
     billingMode === "second" && preset.hint
       ? { ...preset, detail: `${preset.seconds} sec. ${preset.hint}` }
@@ -260,10 +374,16 @@ function useTerminalPage(onMutated: () => void, refreshNonce: number) {
     terminal,
     limits,
     presets: displayPresets,
-    activeId,
+    activeId: usingPrompt ? "" : activeId,
     billingMode,
     modeHint: modeHintFor(demo.info, billingMode),
-    setSelected,
+    prompt,
+    promptEnabled,
+    promptMaxChars,
+    canStart: usingPrompt || Boolean(activeId),
+    runLabel: usingPrompt ? "Ask live model" : "Start stream",
+    setSelected: choosePreset,
+    setPrompt: changePrompt,
     changeMode,
     start,
     walk,
@@ -286,7 +406,13 @@ export function TerminalPage({
     activeId,
     billingMode,
     modeHint,
+    prompt,
+    promptEnabled,
+    promptMaxChars,
+    canStart,
+    runLabel,
     setSelected,
+    setPrompt,
     changeMode,
     start,
     walk,
@@ -302,19 +428,16 @@ export function TerminalPage({
   return (
     <div className="page">
       <TerminalHeader showGuide={tourOpen} onOpenGuide={() => setGuideRequested(true)} />
-      {demo.error ? (
-        <Notice kind="error" title="Could not load the demo">
-          {demo.error}
-          <div className="notice-actions">
-            <button type="button" className="btn sm" onClick={demo.reload}>Try again</button>
-          </div>
-        </Notice>
-      ) : null}
-      {terminal.error ? (
-        <Notice kind="error" title="The stream stopped">{terminal.error}</Notice>
-      ) : null}
-      {demo.info ? <ModeBanner info={demo.info} billingMode={billingMode} /> : null}
-      {tourOpen ? <GuidedTour steps={TERMINAL_TOUR} onClose={closeGuide} /> : null}
+      <TerminalStatus
+        info={demo.info}
+        error={demo.error}
+        streamError={terminal.error}
+        receipt={terminal.receipt}
+        billingMode={billingMode}
+        tourOpen={tourOpen}
+        onRetry={demo.reload}
+        onCloseGuide={closeGuide}
+      />
       {demo.info ? (
         <TerminalControls
           presets={presets}
@@ -323,6 +446,12 @@ export function TerminalPage({
           modeHint={modeHint}
           running={running}
           settled={terminal.phase === "settled"}
+          promptEnabled={promptEnabled}
+          promptMaxChars={promptMaxChars}
+          prompt={prompt}
+          canStart={canStart}
+          runLabel={runLabel}
+          onPromptChange={setPrompt}
           onSelect={setSelected}
           onModeChange={changeMode}
           onRun={() => void start()}

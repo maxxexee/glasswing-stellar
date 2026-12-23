@@ -25,18 +25,20 @@ real limits".
   43 cargo tests pass. Clippy clean. Deployed to testnet at
   CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED (10 USDC deposit, 1 USDC max
   budget, 25 bps fee to owner, 1 USDC sweep, 1 USDC caps). Unaudited.
-- Gateway in `server/`: Express + TypeScript. 96 Vitest tests pass in 15 files, typecheck
-  clean. `npm run check:live` passes against the deployed API with 3 Horizon-confirmed
-  transactions.
+- Gateway in `server/`: Express + TypeScript. 103 Vitest tests pass in 15 files, typecheck
+  clean. `npm run check:live` passes against the deployed API with Horizon-confirmed
+  transactions, including a custom live prompt stream.
   - Paywall: fixed price demo items at 0.002 USDC, 402 quote for the exact price, signed
     item proof (glasswing.x402.item.open.v1), one wallet debit, and item delivery with
     success PAYMENT-RESPONSE containing settlementMode, transaction hash, and full receipt.
     The dashboard Pay once button runs the signed flow: 402 quote, POST
     /api/demo/item-proof with the quote and paymentId, then GET /api/x402/item with
     PAYMENT-SIGNATURE.
-  - Streaming: signs a real ed25519 chancmmt commitment per delivered token or metered
-    second (XDR map with amount, channel, domain, network), enforces the budget, streams SSE
-    events, and settles delivered units on walk away. At close the gateway calls the channel
+  - Streaming: accepts a custom live prompt (`presetId=custom` plus `prompt`, 1 to 500
+    characters) and streams real model output over SSE, or runs a reproducible preset. Token
+    mode emits each word as the model writes it. Signs a real ed25519 chancmmt commitment
+    per delivered token or metered second (XDR map with amount, channel, domain, network),
+    enforces the budget, streams SSE events, and settles delivered units on walk away. At close the gateway calls the channel
     contract settle with the latest cumulative commitment when CHANNEL_CONTRACT and
     MERCHANT_SECRET_KEY are set. Without them close is SIMULATED. Testnet settle
     transactions are in docs/DORAHACKS.md.
@@ -49,9 +51,11 @@ real limits".
   - Sign-in: POST /api/auth/challenge issues a one-time nonce. POST /api/auth/verify checks
     the wallet signature and returns a session whose policy owner is bound to that address.
 - Dashboard in `frontend/`: React + Vite under `/app/` at https://glasswing.run/app/.
-  Channels page, Pay once page using the signed x402 flow, live terminal with Per token and
-  Per second modes, live meter, Agent wallet limits panel, protocol trace, receipt, channel
-  detail, and an interactive 7-step walkthrough. Build passes.
+  Channels page, Pay once page using the signed x402 flow, live terminal with a custom live
+  prompt box and presets, Per token and Per second modes, live meter, Agent wallet limits
+  panel, protocol trace, receipt, proof strip with contract, latest settlement transaction,
+  and a copyable agent 402 command, channel detail, and an interactive 8-step walkthrough.
+  Build passes.
 - Landing and sign-in pages in `site/`: static HTML for Stellar and MPP. Sign-in supports
   Varial, xBull, Albedo, and LOBSTR, signs the gateway challenge, and stores the gateway
   session and address-bound policy locally.
@@ -78,6 +82,7 @@ real limits".
       No header: HTTP 402 + base64 PAYMENT-REQUIRED.
       With PAYMENT-SIGNATURE: verifies signed stellar-channel-open proof, wallet policy,
       and reservation, then returns SSE stream. No bearer session is required.
+      Use presetId=custom&prompt=... to bind a live prompt into resource.url and the quote.
     GET /api/x402/wallet
     GET /api/merchants
       Verified merchant records.
@@ -94,7 +99,8 @@ real limits".
     POST /api/demo/item with JSON { itemId }
       Trusted API-only demo paywall path. Same wallet limits without an HTTP signature.
     GET /api/demo/stream?presetId=explain&billingMode=token|second&heartbeat=1
-      Trusted demo SSE path with heartbeat presence and walk-away settlement.
+      Trusted demo SSE path with heartbeat presence and walk-away settlement. Add
+      presetId=custom&prompt=... for a live model prompt.
     POST /api/sessions/:id/heartbeat, POST /api/sessions/:id/settle
       Presence heartbeat and settlement for live sessions.
 
@@ -107,8 +113,9 @@ real limits".
 - The x402 paid stream sends its close settlement in the final SSE receipt and in a
   PAYMENT-RESPONSE HTTP trailer on a normal close.
 - Demo output comes from the model adapter when MODEL_BASE_URL, MODEL_API_KEY, and
-  MODEL_NAME are set, otherwise from scripted presets. Second mode uses a 1 second timer
-  and 25 words per second. The live deployment uses a free keyless endpoint.
+  MODEL_NAME are set, otherwise from scripted presets. The adapter streams over SSE with a
+  JSON fallback. Token mode emits model words as they arrive; second mode groups up to 25
+  words per 1 second timer tick. The live deployment uses a free keyless endpoint.
 - Wallet sign-in API is verified with generated Stellar keys. Browser wallet extension UI
   flows are untested with a real extension.
 - Settled sessions, receipts, rows, channel total, and the wallet ledger persist on the live

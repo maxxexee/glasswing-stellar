@@ -11,14 +11,14 @@ function useTerminalActions(dispatch: Dispatch<TerminalAction>) {
   const sessionIdRef = useRef<string | null>(null);
 
   const run = useCallback(
-    async (presetId: string, billingMode: BillingMode) => {
+    async (presetId: string, billingMode: BillingMode, prompt?: string) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       sessionIdRef.current = null;
       dispatch({ type: "start", presetId });
       try {
-        for await (const event of openDemoStream(presetId, billingMode, controller.signal)) {
+        for await (const event of openDemoStream(presetId, billingMode, controller.signal, prompt)) {
           if (abortRef.current !== controller) return;
           if (event.type === "challenge") sessionIdRef.current = event.sessionId;
           dispatch({ type: "event", event });

@@ -156,14 +156,14 @@ type SessionBase = {
 export type TokenMeter = {
   billingMode: "token";
   tokensDelivered: number;
-  totalTokens: number;
+  totalTokens: number | null;
   pricePerTokenUsdc: string;
 };
 
 export type SecondMeter = {
   billingMode: "second";
   secondsDelivered: number;
-  totalSeconds: number;
+  totalSeconds: number | null;
   pricePerSecondUsdc: string;
 };
 
@@ -192,6 +192,26 @@ export type DemoPreset = {
   seconds: number;
 };
 
+export type DemoPromptInfo = {
+  enabled: boolean;
+  maxChars: number;
+};
+
+export type ProofSettlement = {
+  kind: "stream" | "item";
+  txHash: string;
+  explorerUrl: string | null;
+  amountUsdc: string;
+  units: number;
+  billingMode: BillingMode | "item";
+  settledAt: string;
+};
+
+export type DemoProofInfo = {
+  channelExplorerUrl: string | null;
+  latestSettlement: ProofSettlement | null;
+};
+
 export type DemoInfo = {
   channelAddress: string;
   pricePerTokenUsdc: string;
@@ -201,6 +221,8 @@ export type DemoInfo = {
   secondIntervalMs: number;
   wordsPerSecond: number;
   presets: DemoPreset[];
+  prompt: DemoPromptInfo;
+  proof: DemoProofInfo;
   mode: { tokens: "scripted" | "model"; settlement: "simulated" | "onchain"; note: string };
 };
 
@@ -223,7 +245,7 @@ export type TokenChallengeEvent = ChallengeBase & {
   pricePerTokenUsdc: string;
   pricePerTokenUnits: string;
   maxTokens: number;
-  totalTokens: number;
+  totalTokens: number | null;
 };
 
 export type SecondChallengeEvent = ChallengeBase & {
@@ -231,7 +253,7 @@ export type SecondChallengeEvent = ChallengeBase & {
   pricePerSecondUsdc: string;
   pricePerSecondUnits: string;
   maxSeconds: number;
-  totalSeconds: number;
+  totalSeconds: number | null;
   wordsPerSecond: number;
 };
 
@@ -243,7 +265,7 @@ export type TokenEvent = {
   sessionId: string;
   index: number;
   text: string;
-  totalTokens: number;
+  totalTokens: number | null;
   tokensDelivered: number;
   commitment: CommitmentView;
   committedUsdc: string;
@@ -257,7 +279,7 @@ export type SecondTickEvent = {
   sessionId: string;
   index: number;
   text: string;
-  totalSeconds: number;
+  totalSeconds: number | null;
   secondsDelivered: number;
   commitment: CommitmentView;
   committedUsdc: string;
@@ -268,7 +290,8 @@ export type SecondTickEvent = {
 export type MeteredChunkEvent = TokenEvent | SecondTickEvent;
 
 export type ReceiptEvent = { type: "receipt"; receipt: SessionReceipt };
-export type StreamEvent = ChallengeEvent | MeteredChunkEvent | ReceiptEvent;
+export type StreamErrorEvent = { type: "error"; code: string; message: string };
+export type StreamEvent = ChallengeEvent | MeteredChunkEvent | ReceiptEvent | StreamErrorEvent;
 
 export type WalletLimits = {
   wallet: { id: string; name: string; address: string };

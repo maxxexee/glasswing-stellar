@@ -4,14 +4,21 @@ type PresetPickerProps = {
   presets: DemoPreset[];
   selected: string;
   disabled: boolean;
+  legend?: string;
   onSelect: (id: string) => void;
 };
 
-/** One button per scripted prompt. The long preset is the budget limit test. */
-export function PresetPicker({ presets, selected, disabled, onSelect }: PresetPickerProps) {
+/** One button per reproducible prompt. The long preset is the budget limit test. */
+export function PresetPicker({
+  presets,
+  selected,
+  disabled,
+  legend = "Choose a prompt",
+  onSelect,
+}: PresetPickerProps) {
   return (
     <fieldset className="preset-picker" disabled={disabled}>
-      <legend className="preset-legend">Choose a prompt</legend>
+      <legend className="preset-legend">{legend}</legend>
       <div className="preset-grid" data-tour="presets">
         {presets.map((preset) => (
           <button

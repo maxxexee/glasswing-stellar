@@ -20,9 +20,14 @@ import {
 import type { Network, SessionReceipt } from "../src/types.js";
 
 type Health = { ok: boolean; network: Network; configured: { channel: boolean; mpp: boolean } };
+type DemoInfoShape = {
+  mode: { tokens: string };
+  prompt: { enabled: boolean };
+  proof: { channelExplorerUrl: string | null };
+};
 type StreamResult = { status: number; sessionId: string | null; tokens: number; receipt: SessionReceipt | null };
 type TxRef = { label: string; hash: string };
-type StreamEventShape = { type: string; sessionId?: string; receipt?: SessionReceipt };
+type StreamEventShape = { type: string; sessionId?: string; message?: string; receipt?: SessionReceipt };
 
 class LiveCheckError extends Error {}
 function assert(condition: unknown, message: string): asserts condition {
@@ -107,6 +112,9 @@ async function readStream(
         for (const block of blocks) {
           if (!block.startsWith("data: ")) continue;
           const event = JSON.parse(block.slice(6)) as StreamEventShape;
+          if (event.type === "error") {
+            throw new LiveCheckError(`Stream error: ${event.message ?? "unknown"}`);
+          }
           if (event.type === "challenge" && typeof event.sessionId === "string") {
             state.sessionId = event.sessionId;
             heartbeat();
@@ -249,6 +257,14 @@ async function runDemoChecks(base: string, txs: TxRef[]): Promise<Health> {
   assert(health.configured.channel && health.configured.mpp, "Health reports unconfigured channel or mpp.");
   out(`  ok health: ${health.network}`);
 
+  const infoResponse = await fetch(`${base}/api/demo`);
+  assert(infoResponse.status === 200, `Demo info returned HTTP ${infoResponse.status}.`);
+  const info = (await infoResponse.json()) as DemoInfoShape;
+  assert(info.mode.tokens === "model", "Live model is not configured on the gateway.");
+  assert(info.prompt.enabled, "Custom live prompts are not enabled on the gateway.");
+  assert(info.proof.channelExplorerUrl !== null, "Channel explorer URL is missing.");
+  out("  ok live model and custom prompt enabled");
+
   const stream = await readStream(
     base,
     `${base}/api/demo/stream?presetId=explain&billingMode=token&heartbeat=1`,
@@ -258,6 +274,27 @@ async function runDemoChecks(base: string, txs: TxRef[]): Promise<Health> {
   assert(stream.receipt.tokensDelivered === stream.tokens, "Receipt token count does not match.");
   txs.push({ label: "demo stream", hash: requireOnchain(stream.receipt, "demo stream") });
   out(`  ok stream: ${stream.tokens} tokens, ${stream.receipt.committedUsdc} USDC, ${stream.receipt.outcome}`);
+
+  const customPrompt = "Explain Stellar payment channels in one short sentence.";
+  const live = await readStream(
+    base,
+    `${base}/api/demo/stream?presetId=custom&billingMode=token&heartbeat=1` +
+      `&prompt=${encodeURIComponent(customPrompt)}`,
+  );
+  assert(live.receipt, "Custom prompt stream returned no receipt.");
+  assert(live.tokens > 0, "Custom prompt stream delivered no tokens.");
+  assert(
+    live.receipt.tokensDelivered === live.tokens,
+    "Custom prompt receipt token count does not match.",
+  );
+  txs.push({
+    label: "custom live prompt stream",
+    hash: requireOnchain(live.receipt, "custom live prompt stream"),
+  });
+  out(
+    `  ok custom prompt: ${live.tokens} tokens, ${live.receipt.committedUsdc} USDC, ` +
+      `${live.receipt.outcome}`,
+  );
 
   const itemPath = `${base}/api/x402/item?itemId=mpp-flow`;
   const quoteResponse = await fetch(itemPath);

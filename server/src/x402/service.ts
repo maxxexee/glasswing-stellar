@@ -150,28 +150,34 @@ export class X402StreamService {
     });
   }
 
-  hasPreset(presetId: string): boolean {
-    return this.presets.has(presetId);
-  }
-
-  /** Issues a fresh x402 v2 quote for one preset and billing mode. */
-  challenge(presetId: string, billingMode: BillingMode = "token"): PaymentRequired {
-    if (!this.hasPreset(presetId)) throw new Error(`Unknown preset ${presetId}`);
-    const resource = this.resourceFor(presetId, billingMode);
+  /** Issues a fresh x402 v2 quote for one preset or live prompt and billing mode. */
+  challenge(
+    presetId: string,
+    billingMode: BillingMode = "token",
+    promptRaw?: string,
+  ): PaymentRequired {
+    const prompt = this.demo.validateStreamRequest(presetId, promptRaw);
+    const resource = this.resourceFor(presetId, billingMode, prompt);
     const base = this.baseRequirement(presetId, billingMode);
-    return this.challenges.issue(resource, base, { kind: "stream", presetId });
+    return this.challenges.issue(resource, base, { kind: "stream", presetId, prompt });
   }
 
   /** Pays and opens a metered session after verifying the x402 payment payload. */
   async openPaidStream(
     presetId: string,
     paymentHeader: string,
-    options: { requireHeartbeat?: boolean } = {},
+    options: { requireHeartbeat?: boolean; prompt?: string } = {},
   ): Promise<StartedStream> {
+    const prompt = this.demo.validateStreamRequest(presetId, options.prompt);
     const payload = decodePaymentHeader(paymentHeader);
     const nonce = payload.payload.nonce;
     const challenge = this.challenges.get(nonce);
-    if (!challenge || challenge.scope.kind !== "stream" || challenge.scope.presetId !== presetId) {
+    if (
+      !challenge ||
+      challenge.scope.kind !== "stream" ||
+      challenge.scope.presetId !== presetId ||
+      challenge.scope.prompt !== prompt
+    ) {
       throw new SpendControlError("challenge_invalid", "No open quote matches that paymentId.", {
         payer: payload.payload.wallet,
       });
@@ -208,16 +214,19 @@ export class X402StreamService {
     }
     const billingMode: BillingMode =
       challenge.requirement.extra.billingMode === "second" ? "second" : "token";
-    return this.startReserved(presetId, billingMode, wallet, reservationId, options);
+    return this.startReserved(presetId, billingMode, wallet, reservationId, {
+      requireHeartbeat: options.requireHeartbeat,
+      prompt: prompt ?? undefined,
+    });
   }
 
   /** Trusted dashboard path. It uses the same wallet limits without an HTTP signature. */
   async openDemoStream(
     presetId: string,
     billingMode: BillingMode = "token",
-    options: { requireHeartbeat?: boolean } = {},
+    options: { requireHeartbeat?: boolean; prompt?: string } = {},
   ): Promise<StartedStream | null> {
-    if (!this.hasPreset(presetId)) return null;
+    const prompt = this.demo.validateStreamRequest(presetId, options.prompt);
     const base = this.baseRequirement(presetId, billingMode);
     const requirement = this.withoutChallenge(base);
     const wallet = this.wallet;
@@ -227,7 +236,10 @@ export class X402StreamService {
     } catch (error) {
       throw this.withPayer(error, wallet.address);
     }
-    return this.startReserved(presetId, billingMode, wallet, reservationId, options);
+    return this.startReserved(presetId, billingMode, wallet, reservationId, {
+      requireHeartbeat: options.requireHeartbeat,
+      prompt: prompt ?? undefined,
+    });
   }
 
   /** Settles a session and confirms delivered spend once. Safe to call repeatedly. */
@@ -288,13 +300,21 @@ export class X402StreamService {
     return error;
   }
 
-  private resourceFor(presetId: string, billingMode: BillingMode): PaymentResource {
+  private resourceFor(
+    presetId: string,
+    billingMode: BillingMode,
+    prompt: string | null,
+  ): PaymentResource {
     const preset = this.presets.get(presetId);
     const modeQuery = billingMode === "second" ? `&billingMode=second` : "";
+    const promptQuery = prompt ? `&prompt=${encodeURIComponent(prompt)}` : "";
     const metering = billingMode === "second" ? "Per-second" : "Per-token";
+    const description = prompt
+      ? `${metering} streamed live answer: ${prompt.slice(0, 80)}`
+      : `${metering} streamed answer: ${preset?.label ?? presetId}`;
     return {
-      url: `/api/x402/stream?presetId=${encodeURIComponent(presetId)}${modeQuery}`,
-      description: `${metering} streamed answer: ${preset?.label ?? presetId}`,
+      url: `/api/x402/stream?presetId=${encodeURIComponent(presetId)}${modeQuery}${promptQuery}`,
+      description,
       mimeType: "text/event-stream",
     };
   }
@@ -349,7 +369,7 @@ export class X402StreamService {
     billingMode: BillingMode,
     wallet: AgentWallet,
     reservationId: string,
-    options: { requireHeartbeat?: boolean } = {},
+    options: { requireHeartbeat?: boolean; prompt?: string } = {},
   ): Promise<StartedStream> {
     let challenge: ChallengeEvent | null;
     try {
@@ -365,16 +385,16 @@ export class X402StreamService {
     this.active.set(challenge.sessionId, { wallet, reservationId });
     return {
       challenge,
-      stream: this.streamFor(challenge.sessionId, billingMode),
+      stream: this.streamFor(challenge.sessionId),
       walletAddress: wallet.address,
       reservationId,
     };
   }
 
-  private streamFor(sessionId: string, billingMode: BillingMode): MeteredStream {
+  private streamFor(sessionId: string): MeteredStream {
     return {
       sessionId,
-      intervalMs: this.demo.intervalFor(billingMode),
+      intervalMs: this.demo.intervalFor(sessionId),
       nextChunk: () => this.demo.nextChunk(sessionId),
       onClientGone: () => this.demo.walkAway(sessionId),
       settle: () => this.finalize(sessionId),

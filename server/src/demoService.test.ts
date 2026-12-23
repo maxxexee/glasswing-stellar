@@ -102,6 +102,8 @@ describe("demo gateway over HTTP", () => {
     expect(info.status).toBe(200);
     expect(info.body.mode.tokens).toBe("scripted");
     expect(info.body.mode.settlement).toBe("simulated");
+    expect(info.body.prompt.enabled).toBe(false);
+    expect(info.body.proof.channelExplorerUrl).toBeNull();
     expect(info.body.presets.map((preset) => preset.id)).toContain("long");
     const long = info.body.presets.find((preset) => preset.id === "long");
     expect(long?.tokens ?? 0).toBeGreaterThan(200);
@@ -375,6 +377,9 @@ describe("on-chain settlement over HTTP", () => {
 
       const info = await getJson<DemoInfo>(`${harness.base}/api/demo`);
       expect(info.body.mode.settlement).toBe("onchain");
+      expect(info.body.proof.channelExplorerUrl).toContain(first.channelAddress);
+      expect(info.body.proof.latestSettlement?.txHash).toBe("ab".repeat(32));
+      expect(info.body.proof.latestSettlement?.kind).toBe("stream");
     } finally {
       await stopHarness(harness);
     }
@@ -429,7 +434,7 @@ describe("on-chain settlement over HTTP", () => {
     const challenge = await demo.startSession("explain");
     if (!challenge) throw new Error("expected a session");
     expect(challenge.initialCommitment.amountUnits).toBe("500000");
-    demo.nextChunk(challenge.sessionId);
+    await demo.nextChunk(challenge.sessionId);
     const receipt = await demo.settle(challenge.sessionId);
     expect(fake.claims[0]?.amount).toBe(501000n);
     expect(receipt?.receipt.committedUsdc).toBe("0.0001");
@@ -448,7 +453,7 @@ describe("on-chain settlement over HTTP", () => {
     if (!challenge) throw new Error("expected a session");
     const item = { paymentId: "item-1", itemId: "x402-headers", priceUnits: 20000n };
     await expect(demo.settleItem(item)).rejects.toThrow(ChannelBusyError);
-    demo.nextChunk(challenge.sessionId);
+    await demo.nextChunk(challenge.sessionId);
     await demo.settle(challenge.sessionId);
     const streamed = fake.claims[0]?.amount ?? 0n;
 

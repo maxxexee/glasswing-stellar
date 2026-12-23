@@ -11,7 +11,8 @@ type AddressProps = {
 
 type CopyState = "idle" | "copied" | "failed";
 
-async function writeClipboard(value: string): Promise<void> {
+/** Copies text with the Clipboard API and falls back to a temporary textarea. */
+export async function writeClipboard(value: string): Promise<void> {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(value);

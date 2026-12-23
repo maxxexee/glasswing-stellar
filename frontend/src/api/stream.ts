@@ -1,6 +1,9 @@
 import { ApiError, apiBase, readError } from "./client.js";
 import type { BillingMode, StreamEvent } from "./types.js";
 
+/** Preset id that tells the gateway to run the supplied live prompt. */
+export const CUSTOM_PRESET_ID = "custom";
+
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
@@ -12,12 +15,14 @@ async function openResponse(
   presetId: string,
   billingMode: BillingMode,
   signal: AbortSignal,
+  prompt?: string,
 ): Promise<Response | null> {
   let response: Response;
   try {
+    const promptQuery = prompt ? `&prompt=${encodeURIComponent(prompt)}` : "";
     const url =
       `${apiBase()}/api/demo/stream?presetId=${encodeURIComponent(presetId)}` +
-      `&billingMode=${billingMode}&heartbeat=1`;
+      `&billingMode=${billingMode}&heartbeat=1${promptQuery}`;
     response = await fetch(url, { signal });
   } catch (error: unknown) {
     if (signal.aborted || isAbortError(error)) return null;
@@ -73,8 +78,9 @@ export async function* openDemoStream(
   presetId: string,
   billingMode: BillingMode,
   signal: AbortSignal,
+  prompt?: string,
 ): AsyncGenerator<StreamEvent> {
-  const response = await openResponse(presetId, billingMode, signal);
+  const response = await openResponse(presetId, billingMode, signal, prompt);
   if (!response) return;
   const reader = response.body?.getReader();
   if (!reader) throw new ApiError(0, "stream_missing", "The gateway returned no stream body.");

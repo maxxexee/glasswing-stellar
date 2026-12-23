@@ -332,6 +332,8 @@ function demoInfo(): DemoInfo {
     secondIntervalMs: SECOND_INTERVAL_MS,
     wordsPerSecond: WORDS_PER_SECOND,
     presets,
+    prompt: { enabled: false, maxChars: 500 },
+    proof: { channelExplorerUrl: null, latestSettlement: null },
     mode: { tokens: "scripted", settlement: "simulated", note: SIMULATED_NOTE },
   };
 }

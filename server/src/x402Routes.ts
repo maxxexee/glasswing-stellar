@@ -9,6 +9,7 @@ import { runMeteredStream } from "./demoStream.js";
 import { SettlementFailedError } from "./itemSale.js";
 import { ModelFailedError } from "./modelSource.js";
 import { sendError } from "./routes.js";
+import { StreamRequestError, streamRequestStatus } from "./streamRequest.js";
 import {
   PAYMENT_REQUIRED_HEADER,
   PAYMENT_RESPONSE_HEADER,
@@ -19,6 +20,10 @@ import type { X402StreamService } from "./x402/service.js";
 
 function presetIdFrom(req: Request): string {
   return typeof req.query.presetId === "string" ? req.query.presetId : "";
+}
+
+function promptFrom(req: Request): string | undefined {
+  return typeof req.query.prompt === "string" ? req.query.prompt : undefined;
 }
 
 function proofErrorStatus(error: SpendControlError): number {
@@ -88,23 +93,10 @@ function itemHandler(service: X402StreamService) {
   };
 }
 
-export function registerX402Routes(
-  app: Express,
-  service: X402StreamService,
-  auth?: AuthService,
-): void {
-  app.get("/api/x402/items", (_req: Request, res: Response) => {
-    res.json(service.paywall.info());
-  });
-
-  app.get("/api/x402/item", itemHandler(service));
-
-  app.get("/api/x402/stream", async (req: Request, res: Response) => {
+function streamHandler(service: X402StreamService) {
+  return async (req: Request, res: Response): Promise<void> => {
     const presetId = presetIdFrom(req);
-    if (!service.hasPreset(presetId)) {
-      sendError(res, 400, "invalid_preset", "Pick a preset from GET /api/demo.");
-      return;
-    }
+    const prompt = promptFrom(req);
     const billingMode = parseBillingMode(req.query.billingMode);
     if (!billingMode) {
       sendError(res, 400, "invalid_billing_mode", "Use billingMode=token or billingMode=second.");
@@ -112,22 +104,38 @@ export function registerX402Routes(
     }
     const header = req.header(PAYMENT_SIGNATURE_HEADER);
     if (!header) {
-      const paymentRequired = service.challenge(presetId, billingMode);
-      res.status(402).set(PAYMENT_REQUIRED_HEADER, service.paymentRequiredHeader(paymentRequired)).json({
-        code: "payment_required",
-        message: "Send PAYMENT-SIGNATURE with a signed stellar-channel-open payload.",
-      });
+      try {
+        const paymentRequired = service.challenge(presetId, billingMode, prompt);
+        res
+          .status(402)
+          .set(PAYMENT_REQUIRED_HEADER, service.paymentRequiredHeader(paymentRequired))
+          .json({
+            code: "payment_required",
+            message: "Send PAYMENT-SIGNATURE with a signed stellar-channel-open payload.",
+          });
+      } catch (error) {
+        if (error instanceof StreamRequestError) {
+          sendError(res, streamRequestStatus(error.code), error.code, error.message);
+          return;
+        }
+        throw error;
+      }
       return;
     }
     try {
       const started = await service.openPaidStream(presetId, header, {
         requireHeartbeat: req.query.heartbeat === "1",
+        prompt,
       });
       await runMeteredStream(req, res, started.stream, started.challenge, {
         closeHeader: (receipt) => service.successHeader(started.walletAddress, receipt.receipt.settlement),
       });
     } catch (error) {
       if (sendSettlementError(res, error)) return;
+      if (error instanceof StreamRequestError) {
+        sendError(res, streamRequestStatus(error.code), error.code, error.message);
+        return;
+      }
       if (error instanceof ModelFailedError) {
         sendError(res, 502, "model_failed", error.message);
         return;
@@ -138,9 +146,11 @@ export function registerX402Routes(
       }
       throw error;
     }
-  });
+  };
+}
 
-  app.get("/api/x402/wallet", (req: Request, res: Response) => {
+function walletHandler(service: X402StreamService, auth?: AuthService) {
+  return (req: Request, res: Response): void => {
     const view = service.walletView();
     const token = parseBearer(req.header("authorization"));
     const session = token && auth ? auth.sessionFromToken(token) : null;
@@ -157,5 +167,18 @@ export function registerX402Routes(
         expiresAt: session.expiresAt,
       },
     });
+  };
+}
+
+export function registerX402Routes(
+  app: Express,
+  service: X402StreamService,
+  auth?: AuthService,
+): void {
+  app.get("/api/x402/items", (_req: Request, res: Response) => {
+    res.json(service.paywall.info());
   });
+  app.get("/api/x402/item", itemHandler(service));
+  app.get("/api/x402/stream", streamHandler(service));
+  app.get("/api/x402/wallet", walletHandler(service, auth));
 }

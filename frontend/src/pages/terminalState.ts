@@ -25,7 +25,7 @@ export type TerminalPhase = "idle" | "streaming" | "settled";
 export type TerminalMeter = {
   billingMode: BillingMode;
   unitsDelivered: number;
-  totalUnits: number;
+  totalUnits: number | null;
   maxUnits: number;
   committedUsdc: string;
   budgetUsdc: string;
@@ -185,6 +185,7 @@ function chunkState(state: TerminalState, event: MeteredChunkEvent): TerminalSta
 function applyStreamEvent(state: TerminalState, event: StreamEvent): TerminalState {
   if (event.type === "challenge") return challengeState(state, event);
   if (event.type === "token" || event.type === "tick") return chunkState(state, event);
+  if (event.type === "error") return { ...state, error: event.message };
   const next: TerminalState = {
     ...state,
     phase: "settled",

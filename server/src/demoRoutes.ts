@@ -6,6 +6,7 @@ import { runMeteredStream } from "./demoStream.js";
 import { SettlementFailedError } from "./itemSale.js";
 import { ModelFailedError } from "./modelSource.js";
 import { sendError } from "./routes.js";
+import { StreamRequestError, streamRequestStatus } from "./streamRequest.js";
 import { SpendControlError } from "./x402/types.js";
 import type { X402StreamService } from "./x402/service.js";
 
@@ -79,13 +80,18 @@ export function registerDemoRoutes(app: Express, demo: DemoGateway, x402: X402St
     }
     try {
       const requireHeartbeat = req.query.heartbeat === "1";
-      const started = await x402.openDemoStream(presetId, billingMode, { requireHeartbeat });
+      const prompt = typeof req.query.prompt === "string" ? req.query.prompt : undefined;
+      const started = await x402.openDemoStream(presetId, billingMode, { requireHeartbeat, prompt });
       if (!started) {
         sendError(res, 400, "invalid_preset", "Pick a preset from GET /api/demo.");
         return;
       }
       await runMeteredStream(req, res, started.stream, started.challenge);
     } catch (error) {
+      if (error instanceof StreamRequestError) {
+        sendError(res, streamRequestStatus(error.code), error.code, error.message);
+        return;
+      }
       if (error instanceof ChannelBusyError) {
         sendError(res, 409, "channel_busy", error.message);
         return;

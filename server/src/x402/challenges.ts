@@ -8,7 +8,7 @@ const MAX_OPEN_CHALLENGES = 1_000;
 
 /** A quote is bound to one stream preset or one paywall item. */
 export type ChallengeScope =
-  | { kind: "stream"; presetId: string }
+  | { kind: "stream"; presetId: string; prompt: string | null }
   | { kind: "item"; itemId: string };
 
 export type ActiveChallenge = {

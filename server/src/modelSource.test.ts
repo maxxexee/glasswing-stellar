@@ -6,8 +6,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.js";
 import { DemoGateway } from "./demoService.js";
 import { ModelFailedError } from "./modelSource.js";
-import type { TokenEvent } from "./types.js";
-import { closeHarnesses, startHarness } from "./x402/httpHarness.js";
+import { CUSTOM_PRESET_ID } from "./streamRequest.js";
+import type { ChallengeEvent, ReceiptEvent, StreamEvent, TokenEvent } from "./types.js";
+import {
+  closeHarnesses,
+  decodeRequired,
+  paymentHeader,
+  startHarness,
+} from "./x402/httpHarness.js";
+import { PAYMENT_REQUIRED_HEADER, PAYMENT_SIGNATURE_HEADER } from "./x402/types.js";
 
 const upstreams: Server[] = [];
 
@@ -20,11 +27,12 @@ afterEach(async () => {
 });
 
 type UpstreamRequest = { auth?: string; body: string };
+type ModelMode = "sse" | "json" | "fail";
 
-async function startModel(completion: string | null): Promise<{
-  url: string;
-  requests: UpstreamRequest[];
-}> {
+async function startModel(
+  deltas: string[],
+  mode: ModelMode = "sse",
+): Promise<{ url: string; requests: UpstreamRequest[] }> {
   const requests: UpstreamRequest[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
@@ -33,11 +41,23 @@ async function startModel(completion: string | null): Promise<{
     });
     req.on("end", () => {
       requests.push({ auth: req.headers.authorization, body });
-      if (completion === null) {
+      if (mode === "fail") {
         res.writeHead(503, { "Content-Type": "application/json" }).end("{}");
         return;
       }
-      res.writeHead(200, { "Content-Type": "application/json" }).end(completion);
+      if (mode === "json") {
+        const completion = JSON.stringify({
+          choices: [{ message: { content: deltas.join("") } }],
+        });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(completion);
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      for (const delta of deltas) {
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\n`);
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -47,52 +67,157 @@ async function startModel(completion: string | null): Promise<{
   return { url: `http://127.0.0.1:${address.port}`, requests };
 }
 
-describe("optional model adapter", () => {
-  it("streams real model text token by token when the adapter is configured", async () => {
-    const upstream = await startModel(
-      JSON.stringify({ choices: [{ message: { content: "Live output from model" } }] }),
-    );
-    const config = loadConfig({
-      DEMO_TOKEN_INTERVAL_MS: "0",
-      MODEL_BASE_URL: upstream.url,
-      MODEL_API_KEY: "test-key",
-      MODEL_NAME: "demo-model",
-    });
-    const demo = new DemoGateway(config);
+function modelEnv(url: string): Record<string, string> {
+  return {
+    DEMO_TOKEN_INTERVAL_MS: "0",
+    MODEL_BASE_URL: url,
+    MODEL_API_KEY: "test-key",
+    MODEL_NAME: "demo-model",
+  };
+}
+
+async function drainTokens(demo: DemoGateway, sessionId: string): Promise<TokenEvent[]> {
+  const events: TokenEvent[] = [];
+  while (true) {
+    const event = await demo.nextChunk(sessionId);
+    if (!event) break;
+    if (event.type === "token") events.push(event);
+  }
+  return events;
+}
+
+function parseEvents(body: string): StreamEvent[] {
+  return body
+    .split("\n\n")
+    .map((block) => block.trim())
+    .filter((block) => block.startsWith("data: "))
+    .map((block) => JSON.parse(block.slice("data: ".length)) as StreamEvent);
+}
+
+describe("live model adapter", () => {
+  it("streams real model text token by token over SSE", async () => {
+    const upstream = await startModel(["Live ", "output ", "from ", "model"]);
+    const demo = new DemoGateway(loadConfig(modelEnv(upstream.url)));
     expect(demo.info().mode.tokens).toBe("model");
+    expect(demo.info().prompt).toEqual({ enabled: true, maxChars: 500 });
 
     const challenge = await demo.startSession("explain");
     if (!challenge || challenge.billingMode !== "token") throw new Error("expected token session");
-    expect(challenge.totalTokens).toBe(4);
-    const first = demo.nextChunk(challenge.sessionId) as TokenEvent;
+    expect(challenge.totalTokens).toBeNull();
+    const first = (await demo.nextChunk(challenge.sessionId)) as TokenEvent;
     expect(first.text).toBe("Live ");
     expect(upstream.requests[0]?.auth).toBe("Bearer test-key");
     expect(JSON.parse(upstream.requests[0]?.body ?? "{}")).toMatchObject({
       model: "demo-model",
-      stream: false,
+      stream: true,
     });
-    expect(await demo.settle(challenge.sessionId)).not.toBeNull();
+    const rest = await drainTokens(demo, challenge.sessionId);
+    expect(rest.map((event) => event.text).join("")).toBe("output from model");
+    const receipt = await demo.settle(challenge.sessionId);
+    expect(receipt?.receipt.outcome).toBe("completed");
+  });
+
+  it("sends a custom prompt to the model and returns its live output", async () => {
+    const upstream = await startModel(["Custom ", "reply"]);
+    const demo = new DemoGateway(loadConfig(modelEnv(upstream.url)));
+    const challenge = await demo.startSession(CUSTOM_PRESET_ID, "token", {
+      prompt: "  Why is the sky blue?  ",
+    });
+    if (!challenge) throw new Error("expected custom session");
+    const tokens = await drainTokens(demo, challenge.sessionId);
+    expect(tokens.map((event) => event.text).join("")).toBe("Custom reply");
+    const body = JSON.parse(upstream.requests[0]?.body ?? "{}") as {
+      messages?: Array<{ content?: string }>;
+    };
+    expect(body.messages?.[0]?.content).toBe("Why is the sky blue?");
+  });
+
+  it("falls back to a JSON completion when the endpoint ignores stream mode", async () => {
+    const upstream = await startModel(["Fallback ", "text"], "json");
+    const demo = new DemoGateway(loadConfig(modelEnv(upstream.url)));
+    const challenge = await demo.startSession("explain");
+    if (!challenge) throw new Error("expected session");
+    const tokens = await drainTokens(demo, challenge.sessionId);
+    expect(tokens.map((event) => event.text).join("")).toBe("Fallback text");
   });
 
   it("refuses a model request that fails and frees the channel for the next try", async () => {
-    const upstream = await startModel(null);
-    const config = loadConfig({
-      MODEL_BASE_URL: upstream.url,
-      MODEL_API_KEY: "test-key",
-    });
-    const demo = new DemoGateway(config);
+    const upstream = await startModel([], "fail");
+    const demo = new DemoGateway(loadConfig(modelEnv(upstream.url)));
     await expect(demo.startSession("explain")).rejects.toThrow(ModelFailedError);
     await expect(demo.startSession("explain")).rejects.toThrow(ModelFailedError);
   });
 
   it("returns 502 model_failed on the demo stream route when the model fails", async () => {
-    const upstream = await startModel(null);
-    const harness = await startHarness({
-      MODEL_BASE_URL: upstream.url,
-      MODEL_API_KEY: "test-key",
-    });
+    const upstream = await startModel([], "fail");
+    const harness = await startHarness(modelEnv(upstream.url));
     const response = await fetch(`${harness.base}/api/demo/stream?presetId=explain`);
     expect(response.status).toBe(502);
     expect(((await response.json()) as { code: string }).code).toBe("model_failed");
+  });
+
+  it("streams a custom prompt over the demo route with real model output", async () => {
+    const upstream = await startModel(["Live ", "answer"]);
+    const harness = await startHarness(modelEnv(upstream.url));
+    const prompt = "Explain channel mode in one line.";
+    const response = await fetch(
+      `${harness.base}/api/demo/stream?presetId=custom&prompt=${encodeURIComponent(prompt)}`,
+    );
+    expect(response.status).toBe(200);
+    const events = parseEvents(await response.text());
+    const challenge = events[0] as ChallengeEvent;
+    expect(challenge.type).toBe("challenge");
+    const tokens = events.filter((event): event is TokenEvent => event.type === "token");
+    expect(tokens.map((event) => event.text).join("")).toBe("Live answer");
+    const receipt = events.at(-1) as ReceiptEvent;
+    expect(receipt.type).toBe("receipt");
+    expect(receipt.receipt.outcome).toBe("completed");
+    const body = JSON.parse(upstream.requests[0]?.body ?? "{}") as {
+      messages?: Array<{ content?: string }>;
+    };
+    expect(body.messages?.[0]?.content).toBe(prompt);
+  });
+
+  it("quotes and streams a signed x402 custom prompt with the prompt bound to the quote", async () => {
+    const upstream = await startModel(["Paid ", "live"]);
+    const harness = await startHarness(modelEnv(upstream.url));
+    const prompt = "Say paid live.";
+    const quoteResponse = await fetch(
+      `${harness.base}/api/x402/stream?presetId=custom&prompt=${encodeURIComponent(prompt)}`,
+    );
+    expect(quoteResponse.status).toBe(402);
+    const required = decodeRequired(quoteResponse.headers.get(PAYMENT_REQUIRED_HEADER) ?? "");
+    expect(required.resource.url).toContain(`prompt=${encodeURIComponent(prompt)}`);
+    expect(required.accepts[0]?.extra.presetId).toBe("custom");
+    const header = paymentHeader(harness, required);
+    const paid = await fetch(
+      `${harness.base}/api/x402/stream?presetId=custom&prompt=${encodeURIComponent(prompt)}`,
+      { headers: { [PAYMENT_SIGNATURE_HEADER]: header } },
+    );
+    expect(paid.status).toBe(200);
+    const events = parseEvents(await paid.text());
+    const receipt = events.at(-1) as ReceiptEvent;
+    expect(receipt.type).toBe("receipt");
+    expect(receipt.receipt.outcome).toBe("completed");
+    const body = JSON.parse(upstream.requests[0]?.body ?? "{}") as {
+      messages?: Array<{ content?: string }>;
+    };
+    expect(body.messages?.[0]?.content).toBe(prompt);
+  });
+
+  it("rejects invalid prompts and custom prompts when no model is configured", async () => {
+    const upstream = await startModel(["ok"]);
+    const harness = await startHarness(modelEnv(upstream.url));
+    const empty = await fetch(`${harness.base}/api/demo/stream?presetId=custom&prompt=%20%20`);
+    expect(empty.status).toBe(400);
+    expect(((await empty.json()) as { code: string }).code).toBe("invalid_prompt");
+    const tooLong = await fetch(
+      `${harness.base}/api/demo/stream?presetId=custom&prompt=${"x".repeat(501)}`,
+    );
+    expect(tooLong.status).toBe(400);
+    const scripted = await startHarness();
+    const unavailable = await fetch(`${scripted.base}/api/demo/stream?presetId=custom&prompt=hello`);
+    expect(unavailable.status).toBe(503);
+    expect(((await unavailable.json()) as { code: string }).code).toBe("model_unavailable");
   });
 });

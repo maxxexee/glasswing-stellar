@@ -1,21 +1,28 @@
 import type { TourStep } from "./GuidedTour.js";
 
-/** Seven-step interactive tour for the streaming terminal. */
+/** Interactive guided tour for the streaming terminal. */
 export const TERMINAL_TOUR: TourStep[] = [
   {
     target: "[data-tour='mode']",
     title: "Choose how to pay",
     body:
       "Per token bills each output token. Per second bills each second of the answer. " +
-      "Click a mode to switch the demo. The price updates beside it.",
+      "Click a mode to switch. The price updates beside it.",
     advanceOnClick: "[data-tour='mode'] .mode-option",
   },
   {
-    target: "[data-tour='presets']",
-    title: "Pick a prompt",
+    target: "[data-tour='prompt']",
+    title: "Ask the live model",
     body:
-      "Short prompts finish on their own. Long answer runs past the 0.02 USDC budget, " +
-      "so the cap stops it. Click any prompt to select it.",
+      "Type your own question. The model streams the answer, and each word adds one " +
+      "signed payment proof. Leave it empty to run a reproducible preset below.",
+  },
+  {
+    target: "[data-tour='presets']",
+    title: "Or pick a reproducible test",
+    body:
+      "Short presets finish on their own. Long answer runs past the 0.02 USDC budget, " +
+      "so the cap stops it. Click any preset to select it.",
     advanceOnClick: ".preset-card",
   },
   {

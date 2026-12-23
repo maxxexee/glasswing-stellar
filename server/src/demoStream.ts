@@ -1,12 +1,18 @@
 import type { Request, Response } from "express";
 
+import { ModelFailedError } from "./modelSource.js";
 import { PAYMENT_RESPONSE_HEADER } from "./x402/types.js";
-import type { ChallengeEvent, MeteredChunkEvent, ReceiptEvent } from "./types.js";
+import type {
+  ChallengeEvent,
+  MeteredChunkEvent,
+  ReceiptEvent,
+  StreamErrorEvent,
+} from "./types.js";
 
 export type MeteredStream = {
   sessionId: string;
   intervalMs: number;
-  nextChunk(): MeteredChunkEvent | null;
+  nextChunk(): Promise<MeteredChunkEvent | null>;
   onClientGone(): void;
   settle(): Promise<ReceiptEvent | null>;
 };
@@ -36,6 +42,14 @@ function openStream(res: Response, trailer: string | null): void {
   res.flushHeaders();
 }
 
+function streamErrorEvent(error: unknown): StreamErrorEvent {
+  return {
+    type: "error",
+    code: error instanceof ModelFailedError ? "model_failed" : "stream_failed",
+    message: error instanceof Error ? error.message : "The stream failed.",
+  };
+}
+
 /**
  * Streams a metered session as server-sent events. The client can abort at any
  * moment; the session settles for delivered units only and releases the rest
@@ -53,11 +67,9 @@ export async function runMeteredStream(
   let closed = false;
   let finished = false;
   const settleQuietly = (): void => {
-    stream
-      .settle()
-      .catch((error: unknown) => {
-        process.stderr.write(`stream ${stream.sessionId} settle failed: ${String(error)}\n`);
-      });
+    stream.settle().catch((error: unknown) => {
+      process.stderr.write(`stream ${stream.sessionId} settle failed: ${String(error)}\n`);
+    });
   };
   const closeEarly = (): void => {
     if (finished) return;
@@ -72,29 +84,38 @@ export async function runMeteredStream(
   req.on("aborted", onDisconnect);
   req.on("close", onDisconnect);
   res.on("close", onDisconnect);
-  try {
-    while (!closed && !res.destroyed) {
-      const event = stream.nextChunk();
-      if (!event) break;
-      writeEvent(res, event);
-      if (stream.intervalMs > 0) await sleep(stream.intervalMs);
-    }
-    if (closed) return;
-    finished = true;
-    const receipt = await stream.settle();
+  const finish = (receipt: ReceiptEvent | null): void => {
     if (receipt) {
       writeEvent(res, receipt);
       if (options.closeHeader) {
         res.addTrailers({ [PAYMENT_RESPONSE_HEADER]: options.closeHeader(receipt) });
       }
     }
+  };
+  try {
+    while (!closed && !res.destroyed) {
+      const event = await stream.nextChunk();
+      if (closed || res.destroyed) break;
+      if (!event) break;
+      writeEvent(res, event);
+      if (stream.intervalMs > 0) await sleep(stream.intervalMs);
+    }
+    if (closed) return;
+    finished = true;
+    finish(await stream.settle());
     res.end();
   } catch (error) {
     process.stderr.write(`stream ${stream.sessionId} failed: ${String(error)}\n`);
+    if (closed || res.destroyed) return;
+    writeEvent(res, streamErrorEvent(error));
     if (!finished) {
       finished = true;
       stream.onClientGone();
-      settleQuietly();
+      const receipt = await stream.settle().catch((settleError: unknown) => {
+        process.stderr.write(`stream ${stream.sessionId} settle failed: ${String(settleError)}\n`);
+        return null;
+      });
+      finish(receipt);
     }
     if (!res.writableEnded) res.end();
   }

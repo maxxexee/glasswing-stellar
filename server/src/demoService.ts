@@ -2,15 +2,16 @@ import { randomUUID } from "node:crypto";
 
 import { Keypair } from "@stellar/stellar-sdk";
 
+import { buildChannelView } from "./channelView.js";
 import { channelSettlerFromConfig, type ChannelSettler } from "./channelSettle.js";
-import { buildCommitmentXdr, signCommitment, verifyCommitment } from "./commitment.js";
 import type { Config } from "./config.js";
 import {
+  DEMO_LABEL,
   ONCHAIN_NOTE,
   SIMULATED_NOTE,
+  createCommitmentSigner,
   deriveAccount,
   deriveContract,
-  explorerContractUrl,
   type SessionEntry,
 } from "./demoSupport.js";
 import { ActivityLog } from "./activityLog.js";
@@ -23,14 +24,17 @@ import {
   type DemoEventContext,
 } from "./demoEvents.js";
 import { settleItemSale, type ItemSale, type ItemSaleInput } from "./itemSale.js";
+import { openStreamSource } from "./liveUnits.js";
 import { formatUnits, parseUnits, pricePerSecondUnits, pricePerTokenUnits } from "./metering.js";
 import {
   MeteredSession,
   type CommitmentSigner,
-  type SessionSnapshot,
+  type UnitSource,
 } from "./meteredSession.js";
-import { modelConfigFromConfig, modelTokens, type ModelConfig } from "./modelSource.js";
-import { chunkTokens, listPresets, promptForPreset, tokensForPreset } from "./scriptedSource.js";
+import { modelConfigFromConfig, type ModelConfig } from "./modelSource.js";
+import { channelExplorerUrl, itemSettlement, proofInfo } from "./proofSettlement.js";
+import { listPresets, promptForPreset } from "./scriptedSource.js";
+import { CUSTOM_PRESET_ID, MAX_PROMPT_CHARS, resolveStreamPrompt } from "./streamRequest.js";
 import {
   JsonSessionStore,
   rememberView,
@@ -47,14 +51,12 @@ import type {
   DemoInfo,
   MeteredChunkEvent,
   Network,
+  ProofSettlement,
   ReceiptEvent,
   SessionReceipt,
   SessionView,
   StreamRow,
 } from "./types.js";
-
-const DEMO_LABEL = "Demo inference channel";
-const REFUND_WAITING_LEDGERS = 17_280;
 
 type SettlementMode = "simulated" | "onchain";
 
@@ -107,9 +109,11 @@ export class DemoGateway implements ChannelQuery {
   private readonly activity: ActivityLog;
   private readonly events: DemoEventContext;
   private readonly model: ModelConfig | null;
+  private readonly commitmentSigner: CommitmentSigner;
   private readonly stateStore: SessionStore | null;
   private latestSessionId: string | null = null;
   private activeSessionId: string | null = null;
+  private lastItemSettlement: ProofSettlement | null = null;
   private itemInFlight = false;
   private startingSession = false;
   /** Channel-wide cumulative amount already signed across settled and live sessions. */
@@ -139,6 +143,12 @@ export class DemoGateway implements ChannelQuery {
     this.createdAt = this.now().toISOString();
     this.commitmentSecret = config.DEMO_COMMITMENT_SECRET ?? Keypair.random().secret();
     this.commitmentPublicKey = Keypair.fromSecret(this.commitmentSecret).publicKey();
+    this.commitmentSigner = createCommitmentSigner({
+      channelAddress: this.channelAddress,
+      network: this.network,
+      secret: this.commitmentSecret,
+      publicKey: this.commitmentPublicKey,
+    });
     this.settler = options.settler ?? channelSettlerFromConfig(config);
     this.settlementMode = this.settler ? "onchain" : "simulated";
     this.model = modelConfigFromConfig(config);
@@ -173,6 +183,17 @@ export class DemoGateway implements ChannelQuery {
       secondIntervalMs: this.secondIntervalMs,
       wordsPerSecond: this.wordsPerSecond,
       presets: listPresets(this.wordsPerSecond),
+      prompt: {
+        enabled: this.model !== null,
+        maxChars: MAX_PROMPT_CHARS,
+      },
+              proof: proofInfo(
+          this.network,
+          this.channelAddress,
+          this.settlementMode,
+          this.receipts.values(),
+          this.lastItemSettlement,
+        ),
       mode: {
         tokens: this.model ? "model" : "scripted",
         settlement: this.settlementMode,
@@ -181,31 +202,60 @@ export class DemoGateway implements ChannelQuery {
     };
   }
 
-  intervalFor(billingMode: BillingMode): number {
-    return billingMode === "second" ? this.secondIntervalMs : this.tokenIntervalMs;
+  /** True when a live model adapter is configured and custom prompts can run. */
+  customPromptEnabled(): boolean {
+    return this.model !== null;
   }
 
-  /** Opens a session for a preset and billing mode. Returns null for an unknown preset. */
+  /**
+   * Validates a stream request. Returns the normalized custom prompt for
+   * presetId=custom, or null for a named preset. Throws StreamRequestError.
+   */
+  validateStreamRequest(presetId: string, promptRaw?: string): string | null {
+    return resolveStreamPrompt(presetId, promptRaw, this.model !== null);
+  }
+
+  /** Delay between delivered units for a session. */
+  intervalFor(sessionId: string): number {
+    return this.sessions.get(sessionId)?.intervalMs ?? 0;
+  }
+
+  /** Opens a session for a preset or live prompt. Returns null for an unknown preset. */
   async startSession(
     presetId: string,
     billingMode: BillingMode = "token",
-    options: { requireHeartbeat?: boolean } = {},
+    options: { requireHeartbeat?: boolean; prompt?: string } = {},
   ): Promise<ChallengeEvent | null> {
-    if (!promptForPreset(presetId)) return null;
+    let prompt: string | null = null;
+    if (presetId === CUSTOM_PRESET_ID) {
+      prompt = this.validateStreamRequest(presetId, options.prompt);
+    } else if (!promptForPreset(presetId)) {
+      return null;
+    }
     if (this.activeSessionId !== null) throw new ChannelBusyError();
     if (this.itemInFlight || this.startingSession) {
       throw new ChannelBusyError("Another payment is settling on this channel. Wait for it to finish.");
     }
     this.startingSession = true;
-    let units: string[] | null;
+    let source: UnitSource;
+    let intervalMs: number;
     try {
       await this.syncChannelBase();
-      units = await this.resolveUnits(presetId, billingMode);
+      const opened = await openStreamSource({
+        model: this.model,
+        presetId,
+        prompt,
+        billingMode,
+        wordsPerSecond: this.wordsPerSecond,
+        tokenIntervalMs: this.tokenIntervalMs,
+        secondIntervalMs: this.secondIntervalMs,
+      });
+      source = opened.source;
+      intervalMs = opened.intervalMs;
     } finally {
       this.startingSession = false;
     }
     const id = this.newId();
-    const signer = this.signer();
     const pricePerUnitUnits =
       billingMode === "second" ? this.priceSecondUnitsValue : this.priceUnitsValue;
     const engine = new MeteredSession({
@@ -214,11 +264,11 @@ export class DemoGateway implements ChannelQuery {
       network: this.network,
       presetId,
       billingMode,
-      units,
+      source,
       pricePerUnitUnits,
       budgetUnits: this.budgetUnitsValue,
       baseUnits: this.channelCommittedUnits,
-      signer,
+      signer: this.commitmentSigner,
       now: this.now,
     });
     const heartbeatRequired = options.requireHeartbeat === true;
@@ -226,6 +276,7 @@ export class DemoGateway implements ChannelQuery {
       engine,
       presetId,
       billingMode,
+      intervalMs,
       createdAt: this.now().toISOString(),
       heartbeatRequired,
       heartbeatDeadline: heartbeatRequired ? this.now().getTime() + this.heartbeatTimeoutMs : null,
@@ -235,24 +286,15 @@ export class DemoGateway implements ChannelQuery {
     return challengeEvent(this.events, engine);
   }
 
-  /** Output units from the live model adapter when configured, else the scripted presets. */
-  private async resolveUnits(presetId: string, billingMode: BillingMode): Promise<string[]> {
-    const prompt = promptForPreset(presetId) ?? "";
-    const words = this.model
-      ? await modelTokens(this.model, prompt)
-      : (tokensForPreset(presetId) ?? []);
-    return billingMode === "second" ? chunkTokens(words, this.wordsPerSecond) : words;
-  }
-
   /** Signs and records the next token or second, or returns null when the stream stopped. */
-  nextChunk(sessionId: string): MeteredChunkEvent | null {
+  async nextChunk(sessionId: string): Promise<MeteredChunkEvent | null> {
     const entry = this.sessions.get(sessionId);
     if (!entry) return null;
     if (this.heartbeatExpired(entry)) {
       entry.engine.walkAway();
       return null;
     }
-    const grant = entry.engine.nextUnit();
+    const grant = await entry.engine.nextUnit();
     if (!grant) return null;
     this.channelCommittedUnits = grant.commitment.amountUnits;
     this.activity.recordUnit(sessionId, entry.billingMode, grant);
@@ -354,53 +396,25 @@ export class DemoGateway implements ChannelQuery {
 
   async get(address: string): Promise<ChannelView | null> {
     if (address !== this.channelAddress) return null;
-    const latest = this.latestSnapshot();
-    const settled = this.latestSettledView();
-    const committed = latest
-      ? latest.committedUnits
-      : settled
-        ? parseUnits(settled.committedUsdc, this.decimals)
-        : 0n;
-    const withdrawn = latest
-      ? latest.phase === "settled"
-        ? committed
-        : 0n
-      : settled
-        ? committed
-        : 0n;
-    const left = this.budgetUnitsValue > committed ? this.budgetUnitsValue - committed : 0n;
-    const billingMode = latest?.billingMode ?? settled?.billingMode ?? "token";
-    const units = latest
-      ? latest.unitsDelivered
-      : settled
-        ? settled.billingMode === "second"
-          ? settled.secondsDelivered
-          : settled.tokensDelivered
-        : 0;
-    return {
-      address: this.channelAddress,
-      label: DEMO_LABEL,
+    const latest = this.latestSessionId === null
+      ? null
+      : this.sessions.get(this.latestSessionId)?.engine.snapshot() ?? null;
+    return buildChannelView({
+      channelAddress: this.channelAddress,
       network: this.network,
-      status: "open",
-      explorerUrl: this.explorerUrl(),
       owner: this.owner,
       merchant: this.merchantAddress,
       budgetUsdc: this.budgetUsdc,
-      committedUsdc: formatUnits(committed, this.decimals),
-      withdrawnUsdc: formatUnits(withdrawn, this.decimals),
-      leftUsdc: formatUnits(left, this.decimals),
-      billingMode,
-      units,
-      policy: {
-        sessionBudgetUsdc: this.budgetUsdc,
-        pricePerTokenUsdc: this.priceUsdc,
-        pricePerSecondUsdc: this.priceSecondUsdc,
-        pricePerItemUsdc: this.priceItemUsdc,
-        payee: this.merchantAddress,
-        refundWaitingLedgers: REFUND_WAITING_LEDGERS,
-        commitmentKey: this.commitmentPublicKey,
-      },
-    };
+      budgetUnitsValue: this.budgetUnitsValue,
+      priceUsdc: this.priceUsdc,
+      priceSecondUsdc: this.priceSecondUsdc,
+      priceItemUsdc: this.priceItemUsdc,
+      commitmentPublicKey: this.commitmentPublicKey,
+      decimals: this.decimals,
+      explorerUrl: channelExplorerUrl(this.network, this.channelAddress, this.settlementMode),
+      latest,
+      settled: [...this.settledViews.values()].at(-1) ?? null,
+    });
   }
 
   async streams(address: string, limit: number): Promise<StreamRow[]> {
@@ -431,12 +445,20 @@ export class DemoGateway implements ChannelQuery {
           channelAddress: this.channelAddress,
           settler: this.settler,
           committedUnits: this.channelCommittedUnits,
-          signer: this.signer(),
+          signer: this.commitmentSigner,
         },
         input,
       );
       this.channelCommittedUnits = sale.amountUnits;
       this.activity.recordItem(input, sale);
+      if (sale.settlement.txHash) {
+        this.lastItemSettlement = itemSettlement(
+          this.network,
+          sale.settlement.txHash,
+          formatUnits(input.priceUnits, this.decimals),
+          this.now().toISOString(),
+        );
+      }
       this.persist();
       return sale;
     } finally {
@@ -463,34 +485,4 @@ export class DemoGateway implements ChannelQuery {
     });
   }
 
-  private signer(): CommitmentSigner {
-    return (amountUnits) => {
-      const payload = buildCommitmentXdr({
-        channel: this.channelAddress,
-        amount: amountUnits,
-        network: this.network,
-      });
-      const signature = signCommitment(this.commitmentSecret, payload);
-      if (!verifyCommitment(this.commitmentPublicKey, payload, signature)) {
-        throw new Error("Generated commitment failed local verification.");
-      }
-      return { amountUnits, signature };
-    };
-  }
-
-  private explorerUrl(): string | null {
-    if (this.settlementMode !== "onchain") return null;
-    return explorerContractUrl(this.network, this.channelAddress);
-  }
-
-  private latestSnapshot(): SessionSnapshot | null {
-    if (this.latestSessionId === null) return null;
-    return this.sessions.get(this.latestSessionId)?.engine.snapshot() ?? null;
-  }
-
-  private latestSettledView(): SessionView | null {
-    let latest: SessionView | null = null;
-    for (const view of this.settledViews.values()) latest = view;
-    return latest;
-  }
 }

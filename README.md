@@ -27,16 +27,16 @@ It also fits the Medium idea "Agent wallet with real limits".
 
 No wallet, no API key, and no funds are needed for the demo.
 
-1. Open the stream terminal at https://glasswing.run/app/#/terminal. Close the walkthrough
-   with Skip tour, keep Per token selected, pick "Explain MPP in one answer", and press
-   Start stream. Watch the live meter, the answer stream, the payment trace, and the receipt.
-   The receipt shows the latest cumulative commitment and the close settlement, with a
-   transaction link when on chain.
+1. Open the stream terminal at https://glasswing.run/app/#/terminal. Type your own
+   question in "Ask the live model anything" and press Ask live model. The deployed gateway
+   streams the model answer token by token, signs one proof per token, and settles the
+   close on testnet. Watch the live meter, the stream, the payment trace, and the receipt.
+   The proof strip updates Latest settlement with the transaction link.
 2. Press Walk away mid-answer. The receipt pays only for the tokens that arrived, and the
    unused part of the session budget is released.
-3. Press New run, switch to Per second, pick "Long answer: hit the cap", and press Start
-   stream. The stream stops at 5 seconds and 0.02 USDC. In Per token mode the same preset
-   stops at 200 tokens and 0.02 USDC.
+3. Press New run. Leave the prompt empty, switch to Per second, pick "Long answer: hit the
+   cap", and press Start stream. The stream stops at 5 seconds and 0.02 USDC. In Per token
+   mode the same preset stops at 200 tokens and 0.02 USDC.
 4. Open the channel page to see every recorded payment signature, both prices, the item
    price, item rows, and the channel policy. The Agent wallet limits panel shows the saved
    rolling limit, per-payment cap, spent, pending, remaining, allowed network, and payee.
@@ -54,10 +54,10 @@ For the local judge path and the proof table, see `docs/DORAHACKS.md`.
 
 | Criterion | Points | Evidence a judge can check |
 | --- | --- | --- |
-| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 96 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
+| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 103 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
 | Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus x402 v2 spend controls, wallet reservations, and x402 headers. The fixed price paywall is the base x402 path. |
 | Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, contract-only owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
-| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 96 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed files: 2 inherited file-length errors in `contracts/glasswing-channel/src/lib.rs` and `test.rs`, 94 warnings. Limits section and `llms.txt`. |
+| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 103 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed source and docs files: 0 errors, 32 warnings. Limits section and `llms.txt`. |
 
 ## What works now
 
@@ -81,12 +81,15 @@ Verified on 2026-12-22:
     success `PAYMENT-RESPONSE` header with the receipt settlement mode, transaction hash, and
     full receipt. The Pay once page runs 402 quote, quote-bound demo-wallet signer, and
     signed retry through this route.
-  - **Streaming layer:** signs a real ed25519 `chancmmt` commitment for every delivered token
-    or metered second, verifies it, enforces the budget, streams SSE events, settles
-    delivered units on walk away, and calls the channel contract `settle` at close with the
-    latest cumulative commitment when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set.
-    Without them the close stays simulated. Testnet settle transactions through the gateway
-    are listed in `docs/DORAHACKS.md`.
+  - **Streaming layer:** accepts a preset or a custom live prompt (`presetId=custom` plus
+    `prompt`, 1 to 500 characters). Model output streams natively over SSE on the deployed
+    gateway; token mode emits each word as it arrives and bills one proof per word. The
+    gateway signs a real ed25519 `chancmmt` commitment for every delivered token or metered
+    second, verifies it, enforces the budget, streams SSE events, settles delivered units on
+    walk away, and calls the channel contract `settle` at close with the latest cumulative
+    commitment when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Without them the
+    close stays simulated. Testnet settle transactions through the gateway are listed in
+    `docs/DORAHACKS.md`.
   - **Limits layer:** `server/src/x402/` enforces x402 v2 spend controls: per-payment cap,
     rolling cumulative cap, network, asset, and payee allowlists, approaching-limit
     callbacks, typed error codes, an agent wallet with pending reservations, a read-only
@@ -101,11 +104,12 @@ Verified on 2026-12-22:
 - `frontend/`: Stellar-native dashboard under `/app/` at `https://glasswing.run/app/`:
   channels list, Pay once page for fixed price items using the real 402 quote, demo-wallet
   sign, and signed retry flow, Merchant chat page for signed merchant records and 402
-  delivery, live demo with per-token or per-second metering, preset prompts, live meter,
-  wallet spending limits panel, payment trace, receipt, channel detail with payment activity,
-  and a fee model card. Uses bundled fonts, plain labels, an interactive
-  7-step walkthrough, keyboard focus, a skip link, mobile layout, loading states, and retry
-  actions. `npm run build` passes.
+  delivery, live terminal with a custom live prompt box and reproducible presets,
+  per-token or per-second metering, live meter, wallet spending limits panel, payment trace,
+  receipt, live proof strip with contract, latest settlement transaction, and a copyable
+  agent quote command, channel detail with payment activity, and a fee model card. Uses
+  bundled fonts, plain labels, an interactive 8-step walkthrough, keyboard focus, a skip
+  link, mobile layout, loading states, and retry actions. `npm run build` passes.
 - `site/`: landing and sign-in pages for Stellar and MPP. Sign-in connects Varial, xBull,
   Albedo, and LOBSTR, signs the gateway nonce, and stores the gateway session and
   address-bound policy locally.
@@ -164,9 +168,10 @@ cd server && npm run check:live
 cd frontend && npm run build
 ```
 
-The live check hits health, a heartbeat demo stream, the signed x402 item flow, an x402 quote, a signed
-x402 stream, replay rejection, and Horizon confirmation for each on-chain transaction. Run it
-before every deploy. It needs `DEMO_COMMITMENT_SECRET` in `server/.env` or the environment.
+The live check hits health, the live model and custom prompt flags, a heartbeat demo stream,
+a custom live prompt stream, the signed x402 item flow, an x402 quote, a signed x402 stream,
+replay rejection, and Horizon confirmation for each on-chain transaction. Run it before
+every deploy. It needs `DEMO_COMMITMENT_SECRET` in `server/.env` or the environment.
 
 ## x402 payment paths
 
@@ -221,10 +226,12 @@ Pay once page (`#/paywall`):
 
 Stream terminal (`#/terminal`):
 
-1. On first visit, a 7-step interactive walkthrough dims the page, spotlights the control a
+1. On first visit, an 8-step interactive walkthrough dims the page, spotlights the control a
    user needs, and explains what it does. The highlighted control stays clickable. Skip
    tour, Esc, Back, Next, and Done work. "How it works" opens the tour again.
-2. Pick Per token or Per second, pick a prompt, and press Start stream.
+2. Type a question and press Ask live model, or leave it empty, pick Per token or Per
+   second, pick a preset, and press Start stream. The proof strip shows the live contract,
+   the latest settlement transaction, and a copyable agent 402 command.
 3. Token mode costs 0.0001 USDC per token and caps at 200 tokens for 0.02 USDC. Second mode
    costs 0.004 USDC per second, sends 25 words per second, and caps at 5 seconds for
    0.02 USDC. A short answer takes 4 seconds and costs 0.016 USDC.
@@ -248,8 +255,9 @@ Stream terminal (`#/terminal`):
   trailer after the final SSE receipt. The final SSE receipt carries the same settlement for
   browser clients.
 - The live model uses a free keyless OpenAI-compatible endpoint. Use a keyed provider for
-  production. Second mode uses a 1 second timer and 25 words per second from the selected
-  source.
+  production. The adapter requests streaming completions over SSE, with a JSON fallback for
+  endpoints that ignore stream mode. Token mode emits model words as they arrive; second
+  mode groups up to 25 words per 1 second timer tick.
 - The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client
   needs custom scheme registration for it.
 - Settled sessions, receipts, rows, the channel total, and the wallet ledger persist across

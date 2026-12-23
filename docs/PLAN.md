@@ -55,7 +55,8 @@ chain.
 - x402 scheme `glasswing-channel` with `extra.settlementModel = "batch-settlement"`. The
   flow matches the official batch model (prepaid channel deposit, cumulative vouchers, one
   claim) but is custom to Glasswing on Stellar.
-- Honest labels: scripted output, and item and stream closes that are on chain when
+- Honest labels: live model output when `MODEL_BASE_URL` and `MODEL_API_KEY` are set
+  (scripted fallback otherwise), and item and stream closes that are on chain when
   `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set (simulated otherwise).
 
 ## What the demo does today
@@ -66,13 +67,17 @@ chain.
    proof, wallet policy, and limits, settles once, delivers the item, and returns the receipt
    in `PAYMENT-RESPONSE`. `POST /api/demo/item` remains available as a trusted API-only demo
    path.
-2. Terminal calls `GET /api/demo/stream?presetId=...&billingMode=token|second`; server
-   reserves the session budget from the demo agent wallet, sends 402 challenge terms, and
-   streams SSE.
+2. Terminal calls `GET /api/demo/stream?presetId=...&billingMode=token|second`, or
+   `presetId=custom&prompt=...` for a live prompt; server reserves the session budget from
+   the demo agent wallet, sends 402 challenge terms, and streams SSE. When a model adapter
+   is configured, the gateway opens a streaming completion over SSE and pulls words as they
+   arrive. Token mode signs one commitment per word; a stream of unknown length reports
+   `totalTokens: null`.
 3. External agents can use the real x402 flow: `GET /api/x402/stream?presetId=...` returns
-   402 with `PAYMENT-REQUIRED`. Add `&billingMode=second` for per-second terms. A signed
-   `PAYMENT-SIGNATURE` opens the SSE stream after quote, signature, wallet policy, and
-   reservation checks.
+   402 with `PAYMENT-REQUIRED`. Add `&billingMode=second` for per-second terms. Add
+   `presetId=custom&prompt=...` to bind a live prompt into the quote and signed intent. A
+   signed `PAYMENT-SIGNATURE` opens the SSE stream after quote, signature, wallet policy,
+   and reservation checks.
 4. For each token or metered second, the gateway signs a new cumulative `chancmmt`
    commitment, verifies it, records it, and sends the unit plus updated meter values.
 5. If the next unit would pass the budget, the engine stops and closes the session.
@@ -84,8 +89,10 @@ chain.
 8. The Agent wallet limits panel shows saved limit, per-payment cap, spent, pending, remaining,
    allowed network, allowed payee, and ledger rows.
 
-The terminal first visit opens an interactive 7-step walkthrough: dimmed page, spotlight on
-the target control, click-through, Skip, Esc, Back, Next, and Done.
+The terminal first visit opens an interactive 8-step walkthrough: dimmed page, spotlight on
+the target control, click-through, Skip, Esc, Back, Next, and Done. A proof strip above the
+terminal shows the live contract, latest settlement transaction, and a copyable agent 402
+quote command.
 
 ## Architecture
 
@@ -153,10 +160,10 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 | Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | Base x402 paywall for fixed price items, browser 402 quote and signed retry flow, merchant chat page with signed merchant records, x402 signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, fee model card, 96 server tests, 43 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
+| Working product | 30 | Base x402 paywall for fixed price items, browser 402 quote and signed retry flow, merchant chat page with signed merchant records, x402 signed stream, wallet limits panel, live terminal with custom live prompt and native model SSE streaming, per-token and per-second modes, interactive tour, proof strip, fee model card, 103 server tests, 43 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
 | Innovation | 25 | Per-token and per-second MPP commitments plus x402 spend controls and an on-chain session budget. |
 | Market fit | 25 | AI agent operators paying inference providers with hard cost caps, metered by token or by second, and visible limits. |
-| Code quality | 20 | Pure core, typed boundaries, clippy clean, 96 server tests, slop check, limits and fee docs, llms.txt. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, 103 server tests, slop check, limits and fee docs, llms.txt. |
 
 ## Milestones
 
@@ -173,7 +180,9 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
       tests, preview rebuilt.
 - [x] Base x402 fixed price paywall: item catalog, signed item intent, success header,
       dashboard page, preview, tests.
-- [x] Interactive 7-step walkthrough with dimmed backdrop, spotlight, click-through, Skip.
+- [x] Interactive 8-step walkthrough with dimmed backdrop, spotlight, click-through, Skip.
+- [x] Custom live prompt with native model SSE streaming, persisted latest proof data, and
+      dashboard proof strip.
 - [x] Testnet deploy: USDC SAC, channel contract at `CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT`, one real close transaction.
 - [x] Wire gateway to chain for real `close` and explorer links (three testnet settles
       recorded in `docs/DORAHACKS.md`).

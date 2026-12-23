@@ -35,7 +35,7 @@ describe("durable demo state", () => {
       const first = new DemoGateway(config, { settler: fake.settler });
       const challenge = await first.startSession("explain");
       if (!challenge) throw new Error("expected session");
-      first.nextChunk(challenge.sessionId);
+      await first.nextChunk(challenge.sessionId);
       const receipt = await first.settle(challenge.sessionId);
       await first.settleItem({ paymentId: "item-1", itemId: "x402-headers", priceUnits: 20000n });
       const claims = fake.claims.length;
@@ -77,7 +77,7 @@ describe("durable demo state", () => {
       const first = new DemoGateway(config, { settler: fake.settler });
       const challenge = await first.startSession("explain");
       if (!challenge) throw new Error("expected session");
-      first.nextChunk(challenge.sessionId);
+      await first.nextChunk(challenge.sessionId);
       await first.settle(challenge.sessionId);
 
       const restored = new DemoGateway(config, { settler: fake.settler });
@@ -107,7 +107,7 @@ describe("durable demo state", () => {
       });
       const challenge = await first.startSession("explain");
       if (!challenge) throw new Error("expected session");
-      first.nextChunk(challenge.sessionId);
+      await first.nextChunk(challenge.sessionId);
       await first.settle(challenge.sessionId);
       await first.settleItem({ paymentId: "old-item", itemId: "x402-headers", priceUnits: 20000n });
       expect(JSON.parse(readFileSync(statePath, "utf8")).channelAddress).toBe(oldChannel);
@@ -120,7 +120,7 @@ describe("durable demo state", () => {
       expect((await restored.streams(newChannel, 10)).length).toBe(0);
       const next = await restored.startSession("explain");
       if (!next) throw new Error("expected session");
-      restored.nextChunk(next.sessionId);
+      await restored.nextChunk(next.sessionId);
       await restored.settle(next.sessionId);
       expect(fake.claims[0]?.amount).toBe(6000n);
     } finally {

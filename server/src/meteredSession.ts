@@ -13,6 +13,13 @@ export type SettlementInput = {
 
 export type SessionSettlement = SettlementInput & { mode: "simulated" | "onchain" };
 
+/** Async text source. `total` is null when the output length is not known at open. */
+export type UnitSource = {
+  readonly total: number | null;
+  next(): Promise<string | null>;
+  close(): void;
+};
+
 export type SessionSnapshot = {
   id: string;
   channelAddress: string;
@@ -22,7 +29,7 @@ export type SessionSnapshot = {
   phase: SessionPhase;
   outcome: SessionOutcome | null;
   unitsDelivered: number;
-  totalUnits: number;
+  totalUnits: number | null;
   committedUnits: bigint;
   budgetUnits: bigint;
   pricePerUnitUnits: bigint;
@@ -35,7 +42,7 @@ export type SessionSnapshot = {
 export type UnitGrant = {
   index: number;
   text: string;
-  totalUnits: number;
+  totalUnits: number | null;
   commitment: CommitmentRecord;
   committedUnits: bigint;
   leftUnits: bigint;
@@ -44,14 +51,12 @@ export type UnitGrant = {
 /** Produces a verified signature for the given cumulative amount. Throws on signing failure. */
 export type CommitmentSigner = (amountUnits: bigint) => CommitmentRecord;
 
-export type SessionOptions = {
+type SessionBaseOptions = {
   id: string;
   channelAddress: string;
   network: Network;
   presetId: string;
   billingMode: BillingMode;
-  /** Token mode: one word per unit. Second mode: one second of text per unit. */
-  units: readonly string[];
   pricePerUnitUnits: bigint;
   budgetUnits: bigint;
   /** Channel-wide amount already signed before this session's first unit. */
@@ -59,6 +64,27 @@ export type SessionOptions = {
   signer: CommitmentSigner;
   now?: () => Date;
 };
+
+export type SessionOptions = SessionBaseOptions & {
+  /** Fixed output units. Omit when supplying a live `source`. */
+  units?: readonly string[];
+  /** Live output source. Takes precedence over `units` when both are set. */
+  source?: UnitSource;
+};
+
+/** Wraps a fixed unit list as an async source. */
+export function arrayUnitSource(units: readonly string[]): UnitSource {
+  let index = 0;
+  return {
+    total: units.length,
+    async next() {
+      const unit = units[index];
+      index += 1;
+      return unit ?? null;
+    },
+    close() {},
+  };
+}
 
 function cloneSnapshot(snapshot: SessionSnapshot): SessionSnapshot {
   return {
@@ -70,18 +96,22 @@ function cloneSnapshot(snapshot: SessionSnapshot): SessionSnapshot {
 
 export class MeteredSession {
   private current: SessionSnapshot;
-  private readonly units: readonly string[];
+  private readonly source: UnitSource;
   private readonly signer: CommitmentSigner;
   private readonly baseUnits: bigint;
   private readonly now: () => Date;
+  private sourceClosed = false;
 
   constructor(options: SessionOptions) {
     if (options.pricePerUnitUnits <= 0n) throw new RangeError("price per unit must be positive");
     if (options.budgetUnits < 0n) throw new RangeError("session budget must not be negative");
     const baseUnits = options.baseUnits ?? 0n;
     if (baseUnits < 0n) throw new RangeError("channel base amount must not be negative");
-    if (options.units.length === 0) throw new RangeError("scripted output needs at least one unit");
-    this.units = options.units;
+    const source = options.source ?? arrayUnitSource(options.units ?? []);
+    if (source.total !== null && source.total === 0) {
+      throw new RangeError("stream output needs at least one unit");
+    }
+    this.source = source;
     this.signer = options.signer;
     this.baseUnits = baseUnits;
     this.now = options.now ?? (() => new Date());
@@ -95,7 +125,7 @@ export class MeteredSession {
       phase: "streaming",
       outcome: null,
       unitsDelivered: 0,
-      totalUnits: this.units.length,
+      totalUnits: source.total,
       committedUnits: 0n,
       budgetUnits: options.budgetUnits,
       pricePerUnitUnits: options.pricePerUnitUnits,
@@ -106,9 +136,10 @@ export class MeteredSession {
     };
   }
 
-  /** Highest number of units the budget can pay for, capped by the scripted content. */
+  /** Highest number of units the budget can pay for, capped by known output length. */
   get maxUnits(): number {
     const byBudget = this.current.budgetUnits / this.current.pricePerUnitUnits;
+    if (this.current.totalUnits === null) return Number(byBudget);
     if (byBudget >= BigInt(this.current.totalUnits)) return this.current.totalUnits;
     return Number(byBudget);
   }
@@ -118,17 +149,32 @@ export class MeteredSession {
   }
 
   /**
-   * Signs the next cumulative commitment and releases one unit.
+   * Pulls the next unit, signs its cumulative commitment, and returns it.
    * Returns null when the stream ended, was walked away, or hit the budget.
    */
-  nextUnit(): UnitGrant | null {
+  async nextUnit(): Promise<UnitGrant | null> {
     if (this.current.phase !== "streaming") return null;
-    const index = this.current.unitsDelivered + 1;
-    const text = this.units[index - 1];
-    if (text === undefined) {
+    if (
+      this.current.totalUnits !== null &&
+      this.current.unitsDelivered >= this.current.totalUnits
+    ) {
       this.stop("completed");
       return null;
     }
+    let text: string | null;
+    try {
+      text = await this.source.next();
+    } catch (error) {
+      if (this.current.phase !== "streaming") return null;
+      this.closeSource();
+      throw error;
+    }
+    if (this.current.phase !== "streaming") return null;
+    if (text === null) {
+      this.stop("completed");
+      return null;
+    }
+    const index = this.current.unitsDelivered + 1;
     const cumulative = BigInt(index) * this.current.pricePerUnitUnits;
     if (cumulative > this.current.budgetUnits) {
       this.stop("budget_exhausted");
@@ -173,7 +219,14 @@ export class MeteredSession {
     return record;
   }
 
+  private closeSource(): void {
+    if (this.sourceClosed) return;
+    this.sourceClosed = true;
+    this.source.close();
+  }
+
   private stop(outcome: SessionOutcome): void {
+    this.closeSource();
     const phase: SessionPhase = outcome === "completed" ? "ended" : outcome;
     this.current = { ...this.current, phase, outcome, endedAt: this.now().toISOString() };
   }

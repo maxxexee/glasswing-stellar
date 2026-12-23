@@ -19,9 +19,9 @@ per-payment cap, allowlists, and pending reservations, plus the channel policy.
 | `GET` | `/api/x402/item?itemId=...` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED` at the exact item price. With `PAYMENT-SIGNATURE` and a valid item proof, returns the item with `PAYMENT-RESPONSE`, including the full receipt. |
 | `POST` | `/api/demo/item-proof` | Signs one active item quote with the server-held demo agent wallet. Body `{ "itemId": "...", "paymentId": "..." }`. Returns `{ "paymentSignature": "..." }` for the dashboard retry. |
 | `POST` | `/api/demo/item` | Trusted API-only demo path for one paywall item. Body `{ "itemId": "..." }`. Uses the same wallet limits without an HTTP signature. |
-| `GET` | `/api/x402/stream?presetId=...&billingMode=token\|second` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED`. With `PAYMENT-SIGNATURE` and a valid proof, opens the SSE stream. `billingMode` defaults to `token`. |
+| `GET` | `/api/x402/stream?presetId=...&billingMode=token\|second&prompt=...` | No payment header returns HTTP 402 with `PAYMENT-REQUIRED`. With `PAYMENT-SIGNATURE` and a valid proof, opens the SSE stream. `billingMode` defaults to `token`. Use `presetId=custom&prompt=...` for a live prompt (1 to 500 characters); the prompt is bound into `resource.url` and the signed open intent. |
 | `GET` | `/api/x402/wallet` | Read-only wallet policy, rolling spend, pending holds, and recent ledger rows. |
-| `GET` | `/api/demo/stream?presetId=...&billingMode=token\|second` | Trusted demo path. Uses the same wallet limits without an HTTP signature. `billingMode` defaults to `token`. |
+| `GET` | `/api/demo/stream?presetId=...&billingMode=token\|second&prompt=...` | Trusted demo path. Uses the same wallet limits without an HTTP signature. `billingMode` defaults to `token`. Supports `presetId=custom&prompt=...` when a model adapter is configured. |
 | `GET` | `/api/sessions/:id` | Session view and settlement state. |
 | `POST` | `/api/sessions/:id/settle` | Idempotent settle for delivered tokens or seconds. Also called by the client after walk away. |
 
@@ -181,6 +181,10 @@ resourceUrl=...
 
 The payload envelope still uses `stellar-channel-open`.
 
+For a custom live prompt, the quote `resource.url` includes the encoded prompt and
+`extra.presetId` is `custom`. The signed open intent covers `resourceUrl`, so a payment
+proof for one prompt cannot open a session for a different prompt.
+
 Server checks before opening a session or delivering an item:
 
 1. Base64 and schema of the payload.
@@ -257,7 +261,8 @@ set `PAYMENT-RESPONSE` to base64 JSON with `success: false` and `errorReason`.
 | Code | HTTP status |
 | --- | --- |
 | `payment_proof_invalid`, `challenge_invalid`, `malformed_requirement` | 400 |
-| `invalid_preset`, `invalid_billing_mode`, `invalid_item` | 400 |
+| `invalid_preset`, `invalid_prompt`, `invalid_billing_mode`, `invalid_item` | 400 |
+| `model_unavailable` (custom prompt without a configured model adapter) | 503 |
 | `per_payment_cap`, `cumulative_cap`, `network_not_allowed`, `asset_not_allowed`, `payee_not_allowed`, `max_timeout_exceeded`, `wallet_not_configured` | 402 |
 | Other spend control errors (`reservation_not_found`, `configuration_invalid`, `ledger_capacity_exceeded`) | 402 when raised before the stream starts; logged and closed if raised mid-stream |
 
@@ -292,9 +297,10 @@ on close or refund.
 - Limits are read-only from the API. An operator changes configuration and restarts; an agent
   cannot raise its own limit.
 - Demo defaults: 0.0001 USDC per token, 0.004 USDC per second, 0.002 USDC per item, 0.02
-  USDC session budget. Second mode releases 25 words per 1 second timer tick. With the model
-  adapter, text arrives in one completion before the stream starts; timing is still the
-  gateway timer, not model generation timing.
+  USDC session budget. The model adapter requests streaming completions over SSE with a JSON
+  fallback. Token mode emits each model word as it arrives and signs one commitment per
+  word. Second mode groups up to 25 words per 1 second timer tick. A custom prompt must be 1
+  to 500 characters; empty or oversized prompts return 400 `invalid_prompt`.
 - The live model uses a free keyless OpenAI-compatible endpoint. The adapter works with any
   keyed OpenAI-compatible provider through `MODEL_BASE_URL`, `MODEL_API_KEY`, and
   `MODEL_NAME`.

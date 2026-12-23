@@ -40,7 +40,7 @@ AI agents need to pay for small pieces of work without handing over an open wall
 
 - Pay once for a fixed price item at 0.002 USDC. The client requests the item, receives HTTP 402 with `PAYMENT-REQUIRED`, signs one item proof, and retries with `PAYMENT-SIGNATURE`. The dashboard uses the same path with the server-held demo agent wallet signing the quote. The gateway verifies the quote, proof, wallet policy, and limits, settles once on the channel, delivers the item, and returns `PAYMENT-RESPONSE`.
 - Merchant chat: verified merchant records carry a proof signed by the merchant's pay-to Stellar key. The chat route finds the merchant, runs the same 402 quote, proof, and retry flow from the demo agent wallet, and returns the receipt and item. The live channel contract also enforces policy caps, session key expiry and revoke, recovery role, and fee accrual and sweep.
-- Stream inference per token or per second. The client reserves a 0.02 USDC session budget, then receives SSE events. Each delivered token or metered second advances one cumulative ed25519 `chancmmt` commitment. Walking away settles only delivered units and releases the rest of the hold. The gateway claims the latest cumulative commitment on chain at close.
+- Stream inference per token or per second from a live model. The client reserves a 0.02 USDC session budget, then receives SSE events. The dashboard accepts any question from the user, or a reproducible preset; model output streams natively over SSE and each delivered token or metered second advances one cumulative ed25519 `chancmmt` commitment. Walking away settles only delivered units and releases the rest of the hold. The gateway claims the latest cumulative commitment on chain at close, and the proof strip shows the contract and latest settlement transaction.
 
 The agent wallet saves a rolling 24 hour budget, per-payment cap, network, asset, and payee allowlists, 80% and 95% approaching-limit callbacks, and typed error codes. Wallets need an owner-saved policy before first use. The gateway enforces total session budget, price, and reservation rules. The Soroban channel contract enforces `max_amount`, one payee, one token, and the owner refund path. The live contract adds per-payment, fixed-period, and merchant caps, session key expiry and revoke, delayed recovery, and operator fee accrual and sweep.
 
@@ -54,7 +54,7 @@ The agent wallet saves a rolling 24 hour budget, per-payment cap, network, asset
 
 ## How to verify
 
-1. Open https://glasswing.run/app/#/terminal. The demo needs no wallet, API key, or funds. Run a per-token stream, then a per-second stream, and press Walk away mid-answer.
+1. Open https://glasswing.run/app/#/terminal. No wallet, API key, or funds are needed. Type your own question in "Ask the live model anything" and press Ask live model. Then run a per-second stream and press Walk away mid-answer. The proof strip links the contract and the latest settlement transaction.
 2. Open https://glasswing.run/app/#/paywall and press Pay once. The browser requests a 402 quote, asks the demo agent wallet to sign the item proof, and retries with `PAYMENT-SIGNATURE`. The real signed x402 path returns the item and a receipt.
 3. Open the Agent wallet limits panel and channel page to see the saved rolling limit, pending holds, ledger rows, prices, and channel policy.
 4. Run the checks:
@@ -77,7 +77,7 @@ Proof rows and testnet transactions are in `docs/DORAHACKS.md`.
 - Testnet only. No real funds. Paywall items are pre-made demo content.
 - The channel contract is unaudited.
 - The live model uses a free keyless OpenAI-compatible endpoint. The adapter works with any keyed OpenAI-compatible provider through `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_NAME`.
-- Second mode releases 25 words on a 1 second gateway timer. With the model adapter, text arrives as one completion before release.
+- The model adapter requests streaming completions over SSE, with a JSON fallback. Token mode emits model words as they arrive; second mode groups up to 25 words per 1 second gateway timer tick. Custom live prompts need `MODEL_BASE_URL` and `MODEL_API_KEY`; otherwise the prompt box is hidden and only scripted presets run.
 - The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client needs custom scheme registration for it.
 - Rolling 24 hour wallet limits live off chain in the gateway. The live channel contract enforces the session `max_amount`, payee, token, and owner `close_start` and `refund` calls. The live contract adds fixed-period caps and exact period state. The gateway signs payee settlements only; it has no owner refund signing key or refund action. Contract tests cover `close_start` and `refund`; no live refund has been run.
 - Fee model: a hosted operator fee of 25 bps accrues in the channel contract, sweeps at 1 USDC, and is waived below that threshold on close. Self-hosted is 0 bps. Fee terms are fixed in the contract. The live channel charges 25 bps to the owner address and sweeps at 1 USDC. See `docs/FEES.md`.
