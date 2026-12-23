@@ -22,7 +22,7 @@ x402 payments for AI agents on Stellar: pay once for an item or stream USDC per 
 - Repository: https://github.com/maxxexee/glasswing-stellar
 - Contract explorer: https://stellar.expert/explorer/testnet/contract/CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED
 - x402 protocol spec: https://github.com/maxxexee/glasswing-stellar/blob/main/docs/X402-LIMITS.md
-- Demo video: pending recording
+- Demo video: `demo-video/out/glasswing-demo.mp4` (live walkthrough, 2:30)
 
 ## Idea tier
 

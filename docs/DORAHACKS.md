@@ -117,7 +117,7 @@ Fill each row when the step is done. Empty rows stay empty in the submission unt
 | Merchant records and chat | `server/src/merchant.test.ts`: signed record verification, invalid proof refusal, verified demo merchant list, chat delivery through the real 402 quote, wallet proof, and signed retry flow |
 | Public demo URL | https://glasswing.run/app/ and https://glasswing.run/app/#/terminal live; API health https://glasswing-stellar-api.brimble.app/api/health |
 | BUIDL page copy | `docs/BUIDL.md` |
-| Demo video | not recorded yet |
+| Demo video | recorded 2026-12-23 from the live testnet app: `demo-video/out/glasswing-demo.mp4` (2:30, 1920x1080, captions, ElevenLabs voiceover); captions at `demo-video/out/glasswing-demo.srt` |
 
 ## Is this new for Stellar?
 
