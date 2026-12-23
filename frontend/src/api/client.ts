@@ -180,9 +180,20 @@ export const api = {
   chat: (message: string) =>
     request<ChatResponse>("/api/chat", "POST", { message }),
   walletLimits: () => request<WalletLimits>("/api/x402/wallet"),
-  settleSession: (id: string) =>
-    request<{ receipt: SessionReceipt }>(
-      `/api/sessions/${encodeURIComponent(id)}/settle`,
-      "POST",
-    ),
+  settleSession: async (id: string) => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      try {
+        return await request<{ receipt: SessionReceipt }>(
+          `/api/sessions/${encodeURIComponent(id)}/settle?attempt=${attempt}`,
+          "POST",
+        );
+      } catch (error: unknown) {
+        lastError = error;
+        if (!(error instanceof ApiError) || error.code !== "session_not_found") throw error;
+        await new Promise((resolve) => window.setTimeout(resolve, 150));
+      }
+    }
+    throw lastError;
+  },
 };

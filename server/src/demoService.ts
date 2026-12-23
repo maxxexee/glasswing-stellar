@@ -354,6 +354,7 @@ export class DemoGateway implements ChannelQuery {
   }
 
   private async claimAndClose(sessionId: string, entry: SessionEntry): Promise<SessionReceipt> {
+    entry.engine.walkAway();
     const snapshot = entry.engine.snapshot();
     const claim = this.settler
       ? await this.settler.claim({
