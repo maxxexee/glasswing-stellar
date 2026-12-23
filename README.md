@@ -16,6 +16,7 @@ It also fits the Medium idea "Agent wallet with real limits".
 ## Live
 
 - Landing page: https://glasswing.run
+- Demo video (2:30): https://youtu.be/R2AKFfhdOoA
 - Dashboard: https://glasswing.run/app/
 - Stream terminal: https://glasswing.run/app/#/terminal
 - Pay once page: https://glasswing.run/app/#/paywall
