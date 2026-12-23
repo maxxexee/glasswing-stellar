@@ -54,10 +54,10 @@ For the local judge path and the proof table, see `docs/DORAHACKS.md`.
 
 | Criterion | Points | Evidence a judge can check |
 | --- | --- | --- |
-| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 95 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
+| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 96 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 3 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
 | Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus x402 v2 spend controls, wallet reservations, and x402 headers. The fixed price paywall is the base x402 path. |
 | Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, contract-only owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
-| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 95 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed files: 2 inherited file-length errors in `contracts/glasswing-channel/src/lib.rs` and `test.rs`, 93 warnings. Limits section and `llms.txt`. |
+| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 96 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed files: 2 inherited file-length errors in `contracts/glasswing-channel/src/lib.rs` and `test.rs`, 94 warnings. Limits section and `llms.txt`. |
 
 ## What works now
 
@@ -255,7 +255,8 @@ Stream terminal (`#/terminal`):
 - Settled sessions, receipts, rows, the channel total, and the wallet ledger persist across
   restarts. Active streams live in memory and end on restart. On the first session after a
   restart the gateway reads the channel's on-chain withdrawn total, so cumulative claims stay
-  valid.
+  valid. Saved demo state is tied to the channel address. A new channel starts with empty
+  rows and reads the new channel's withdrawn total.
 - Per-token or per-second pricing is enforced by the gateway before each signature. The live
   channel contract enforces the total budget, one payee, one token, per-payment cap, fixed
   period cap, merchant cap, session key expiry and revoke, recovery role, and operator fee

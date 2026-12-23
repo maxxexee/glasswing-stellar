@@ -23,10 +23,10 @@ It also fits the Medium prompt "Agent wallet with real limits".
 
 | Criterion | Points | What we claim | Where a judge can confirm it | Status |
 | --- | --- | --- | --- | --- |
-| Working product | 30 | The base x402 paywall sells a fixed price item with one 402 quote, signed proof, delivery, receipt, and `PAYMENT-RESPONSE`. The dashboard Pay once button runs that 402, demo-wallet sign, and signed retry flow. The metered terminal streams an answer per token or per second, signs one Stellar commitment per unit, stops at a budget cap, lets the user walk away mid-answer, shows a receipt, and shows the agent wallet's saved limits. A first-visit interactive walkthrough spotlights each control with a dimmed page and a Skip option. | `npm test` in `server/` has 95 tests covering SSE, per-token and per-second billing, budget caps, walk away, item quotes and delivery, 402 headers, browser item flow, payment proof checks, wallet reservations, rolling window, allowlists, saved-limit refusal, on-chain settlement over HTTP, signed merchant records, chat delivery, and fee-bump envelope building. `npm run dev` in `frontend/` opens the dashboard. | Works locally and on testnet. Streaming close and paywall item purchase settle on chain when configured. |
+| Working product | 30 | The base x402 paywall sells a fixed price item with one 402 quote, signed proof, delivery, receipt, and `PAYMENT-RESPONSE`. The dashboard Pay once button runs that 402, demo-wallet sign, and signed retry flow. The metered terminal streams an answer per token or per second, signs one Stellar commitment per unit, stops at a budget cap, lets the user walk away mid-answer, shows a receipt, and shows the agent wallet's saved limits. A first-visit interactive walkthrough spotlights each control with a dimmed page and a Skip option. | `npm test` in `server/` has 96 tests covering SSE, per-token and per-second billing, budget caps, walk away, item quotes and delivery, 402 headers, browser item flow, payment proof checks, wallet reservations, rolling window, allowlists, saved-limit refusal, on-chain settlement over HTTP, signed merchant records, chat delivery, and fee-bump envelope building. `npm run dev` in `frontend/` opens the dashboard. | Works locally and on testnet. Streaming close and paywall item purchase settle on chain when configured. |
 | Innovation | 25 | Per-token or per-second streaming over MPP channel commitments with an on-chain session budget and an x402 limits layer with spend controls, reservations, and x402 v2 headers. The fixed price paywall is the base x402 path. | `contracts/glasswing-channel` adds `max_amount` to the upstream one-way channel. `server/src/x402/` implements spend controls, reservations, and x402 v2. `docs/X402-LIMITS.md` documents both flows. `docs/BASE-RESEARCH.md` covers protocol references and the Stellar twist. | Contract tested and deployed to testnet at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED`. Gateway settles stream closes on chain. |
 | Market fit | 25 | For AI agent operators and x402 merchants. Fixed price items cover one-shot items, while per-token and per-second metering cover longer work, with saved rolling wallet budget, one payee, and a contract-only owner refund path backed by contract tests. | Dashboard Pay once and stream pages, Agent wallet limits panel, channel policy panel, budget cap preset, and `docs/BASE-RESEARCH.md` source mapping. | Live model uses a free keyless OpenAI-compatible endpoint. The adapter supports keyed providers. No live refund was run. |
-| Code quality | 20 | Pure core, thin HTTP shell, typed boundaries, typed error codes, durable ledger seam, limits and protocol docs. | 43 Rust tests, clippy clean, 95 Vitest tests, frontend build, slop check, `llms.txt`, `docs/BASE-RESEARCH.md`, `docs/X402-LIMITS.md`, `docs/FEES.md`. | Verified locally and with testnet settles. See limits below. |
+| Code quality | 20 | Pure core, thin HTTP shell, typed boundaries, typed error codes, durable ledger seam, limits and protocol docs. | 43 Rust tests, clippy clean, 96 Vitest tests, frontend build, slop check, `llms.txt`, `docs/BASE-RESEARCH.md`, `docs/X402-LIMITS.md`, `docs/FEES.md`. | Verified locally and with testnet settles. See limits below. |
 
 ## AI screening checklist (DoraHacks build review)
 
@@ -82,7 +82,7 @@ copy is in `docs/BUIDL.md`.
    `curl http://127.0.0.1:4000/api/x402/wallet` shows the saved policy and ledger.
 10. Open the channel page to see second, token, and item rows, all prices, and the channel
     policy.
-11. Optional: `cargo test` (43 tests) and `cd server && npm test` (95 tests).
+11. Optional: `cargo test` (43 tests) and `cd server && npm test` (96 tests).
 
 ## Proof table
 
@@ -94,20 +94,15 @@ Fill each row when the step is done. Empty rows stay empty in the submission unt
 | Contract explorer | https://stellar.expert/explorer/testnet/contract/CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED |
 | Open channel transaction | Contract deploy and constructor in one transaction, ledger 6383364: https://stellar.expert/explorer/testnet/tx/2fc6e4b8da70360554fb9bbd568449b288809fc0386e8b2e90b2a2be45f75da9 |
 | WASM upload transaction | Ledger 6383318, hash `54f78fc951564e6dc4257e7c9bf9193f8d5c0c0bf863fab4b4a71135c1c318aa`: https://stellar.expert/explorer/testnet/tx/70a21c6a30497ab6c3447a34dac50fd3c115fcb76edaca3744ea159704443768 |
-| Settle transaction, session 1 | 81 tokens, 0.0081 USDC paid, cumulative 81000: https://stellar.expert/explorer/testnet/tx/78009df1ae39fc529d7e970fb42514314b0a27c2900f59b06ba25f80643dc29a (ledger 6363099) |
-| Settle transaction, session 2 | 79 tokens, 0.0079 USDC paid, cumulative 160000: https://stellar.expert/explorer/testnet/tx/470f2150426ac0b691b5e0adfebed5f009ef499b7d691710ca98c3cc9baa325c (ledger 6363113) |
-| Settle transaction, after restart | 81 tokens, 0.0081 USDC paid, cumulative 241000, shows the on-chain withdrawn sync: https://stellar.expert/explorer/testnet/tx/6a07fbec105127fe11e055c6cf4f318421e2021d2c591a0db21f8ab2eb0e8d1a (ledger 6366190) |
-| Settle transaction, paywall item | x402 header reference item, 0.002 USDC paid, cumulative 261000: https://stellar.expert/explorer/testnet/tx/878e9614a8a5ba38d5034f6d885805ff2be240ecf277b603c962ecdbae479ac5 (ledger 6366775) |
-| Deployment close test | one real close before gateway wiring, on a separate temp channel that is now closed: https://stellar.expert/explorer/testnet/tx/3ed867fcee2ab9e6e9a514f7ab04cfe4d0b91709d2b63f71bd00e3c41fa5768a (ledger 6362644) |
-| Gateway tests | 95 passed locally (Vitest), typecheck clean |
+| Settle transaction, demo stream | 50 tokens, 0.005 USDC paid on the new channel: https://stellar.expert/explorer/testnet/tx/66822bade237686071276b0b9536badc8b947af6c4cfd5b1bcc5fedc4acdfc8b (ledger 6399049) |
+| Settle transaction, x402 item | 0.002 USDC paid for `mpp-flow`: https://stellar.expert/explorer/testnet/tx/f5b6eb449f2ff9862e8f45b3cd3e83a420b1999939184b530e2275a5ad5baa23 (ledger 6399050) |
+| Settle transaction, signed x402 stream | 75 tokens, 0.0075 USDC paid: https://stellar.expert/explorer/testnet/tx/3d25284040a6c3c5100c07eb3b02874cc52cce97d519653135a2b56c999a802c (ledger 6399053) |
+| Fee accrual state | `withdrawn` 3632000 and `merchant_paid` 3632000 base units, `accrued_fee` 9079 base units, `period_spent` 3632000, channel `balance` 96368000; read with `stellar contract invoke` on the new channel |
+| Gateway tests | 96 passed locally (Vitest), typecheck clean |
 | Contract tests | 43 passed locally (cargo test) |
 | Clippy | clean (`cargo clippy --all-targets -- -D warnings`) |
 | Frontend build | passes (`npm run build`) |
 | Live check | passes (`npm run check:live`): health, demo stream, signed x402 item flow (402 quote, demo-wallet proof, signed retry, 0.002 USDC item), x402 quote, signed x402 stream, replay rejection, 3 Horizon confirmations |
-| Live signed x402 item flow | Browser Pay once on https://glasswing.run/app/#/paywall: `GET /api/x402/item` 402, `POST /api/demo/item-proof` 200, signed `GET /api/x402/item` 200, 0.002 USDC on chain: https://stellar.expert/explorer/testnet/tx/85736ae945ed596dc55083c1b953f98729e596faecf932365b3b7f7df0a16c37 |
-| Live walk-away settle | 30 tokens, 0.003 USDC paid against 0.02 budget: https://stellar.expert/explorer/testnet/tx/1ce244fda4b2f8bab6e3524999cd2bbc94c43d1b9de2469f4fc3adf7ffe847a8 |
-| Live heartbeat stream | 81 tokens, 0.0081 USDC paid: https://stellar.expert/explorer/testnet/tx/a349f55245ddda2c58e1ce1ab588ff2a214a970c3ccd948ebc3919c427f3b328 |
-| Live model stream | 48 tokens, 0.0048 USDC paid: https://stellar.expert/explorer/testnet/tx/4c36e16e7c03a40bda1655cb5c5c2db59af2d2dc40b90e553fe97b2a40b1876c |
 | Standalone preview | rebuilt (`site/dashboard.html`, 431 KB; self-hosted fonts, mock data labelled Preview mode, Pay once page, Merchant chat page, per-token and per-second modes, interactive 7-step walkthrough) |
 | Policy and fee contract tests | `cargo test`: per-payment cap, fixed-period cap and bucket reset, merchant cap, session expiry, session rotate and revoke, recovery delay and cancel, fee accrual, sweep, waiver on close and refund |
 | Merchant records and chat | `server/src/merchant.test.ts`: signed record verification, invalid proof refusal, verified demo merchant list, chat delivery through the real 402 quote, wallet proof, and signed retry flow |

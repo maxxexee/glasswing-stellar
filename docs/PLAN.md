@@ -153,10 +153,10 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 
 | Criterion | Points | Proof |
 | --- | --- | --- |
-| Working product | 30 | Base x402 paywall for fixed price items, browser 402 quote and signed retry flow, merchant chat page with signed merchant records, x402 signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, fee model card, 95 server tests, 43 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
+| Working product | 30 | Base x402 paywall for fixed price items, browser 402 quote and signed retry flow, merchant chat page with signed merchant records, x402 signed stream, wallet limits panel, demo terminal with per-token and per-second modes and interactive tour, fee model card, 96 server tests, 43 contract tests. Channel contract deployed to testnet and settling stream closes and item purchases on chain. |
 | Innovation | 25 | Per-token and per-second MPP commitments plus x402 spend controls and an on-chain session budget. |
 | Market fit | 25 | AI agent operators paying inference providers with hard cost caps, metered by token or by second, and visible limits. |
-| Code quality | 20 | Pure core, typed boundaries, clippy clean, 95 server tests, slop check, limits and fee docs, llms.txt. |
+| Code quality | 20 | Pure core, typed boundaries, clippy clean, 96 server tests, slop check, limits and fee docs, llms.txt. |
 
 ## Milestones
 

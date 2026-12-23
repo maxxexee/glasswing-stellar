@@ -25,7 +25,7 @@ real limits".
   43 cargo tests pass. Clippy clean. Deployed to testnet at
   CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED (10 USDC deposit, 1 USDC max
   budget, 25 bps fee to owner, 1 USDC sweep, 1 USDC caps). Unaudited.
-- Gateway in `server/`: Express + TypeScript. 95 Vitest tests pass in 15 files, typecheck
+- Gateway in `server/`: Express + TypeScript. 96 Vitest tests pass in 15 files, typecheck
   clean. `npm run check:live` passes against the deployed API with 3 Horizon-confirmed
   transactions.
   - Paywall: fixed price demo items at 0.002 USDC, 402 quote for the exact price, signed
