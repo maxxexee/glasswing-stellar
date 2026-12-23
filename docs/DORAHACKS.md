@@ -106,6 +106,10 @@ Fill each row when the step is done. Empty rows stay empty in the submission unt
 | Settle transaction, x402 item | 0.002 USDC paid for `mpp-flow`: https://stellar.expert/explorer/testnet/tx/f5b6eb449f2ff9862e8f45b3cd3e83a420b1999939184b530e2275a5ad5baa23 (ledger 6399050) |
 | Settle transaction, signed x402 stream | 75 tokens, 0.0075 USDC paid: https://stellar.expert/explorer/testnet/tx/3d25284040a6c3c5100c07eb3b02874cc52cce97d519653135a2b56c999a802c (ledger 6399053) |
 | Settle transaction, custom live prompt stream | 30 tokens, 0.003 USDC paid for prompt "Explain Stellar payment channels in one short sentence.": https://stellar.expert/explorer/testnet/tx/b99be4c733d59ea8584757fa1228f27f96c31c9032a9cd520aed76b646e59d1f (ledger 6399785) |
+| Settle transaction, demo video custom live prompt | 36 tokens, 0.0036 USDC paid for prompt "Explain Stellar payment channels in one sentence.": https://stellar.expert/explorer/testnet/tx/533d7d4c3c1f274688aabbaf607287b273de106ebc170e604de779c560184229 (ledger 6400957) |
+| Settle transaction, demo video walk away | 3 seconds, 0.012 USDC paid after walk away mid-answer: https://stellar.expert/explorer/testnet/tx/f5516a99d18949dbc504e164af530ee684a435f1f9893a93224b6018936a7f1b (ledger 6400962) |
+| Settle transaction, demo video budget cap | 200 tokens, 0.02 USDC paid at the budget cap: https://stellar.expert/explorer/testnet/tx/e66f4b84c2d948e227d8713bf632afed01b068d38a4895892ea2ab690cc1e1c7 (ledger 6400969) |
+| Settle transaction, demo video x402 item | 0.002 USDC paid for `mpp-flow` on the Pay once page: https://stellar.expert/explorer/testnet/tx/a142b97e304e27e1f44ed77eab5f0d08897d1da19901e5968651ee9199a8aa27 (ledger 6400972) |
 | Fee accrual state | `withdrawn` 3632000 and `merchant_paid` 3632000 base units, `accrued_fee` 9079 base units, `period_spent` 3632000, channel `balance` 96368000; read with `stellar contract invoke` on the new channel |
 | Gateway tests | 103 passed locally (Vitest), typecheck clean |
 | Contract tests | 43 passed locally (cargo test) |
