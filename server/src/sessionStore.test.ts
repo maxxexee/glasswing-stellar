@@ -90,6 +90,44 @@ describe("durable demo state", () => {
     }
   });
 
+  it("resets saved state when the configured channel address changes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "glasswing-state-"));
+    const statePath = join(dir, "state.json");
+    try {
+      const oldChannel = "CAUFOE67CU77YNTZPJ2J364RRGBGFCJYNNWQB7LVME64HQ2NTO3XC7CT";
+      const newChannel = "CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED";
+      const base = {
+        DEMO_TOKEN_INTERVAL_MS: "0",
+        DEMO_BUDGET_USDC: "0.02",
+        PRICE_PER_TOKEN_USDC: "0.0001",
+        DEMO_STATE_PATH: statePath,
+      };
+      const first = new DemoGateway(loadConfig({ ...base, CHANNEL_CONTRACT: oldChannel }), {
+        settler: fakeSettler().settler,
+      });
+      const challenge = await first.startSession("explain");
+      if (!challenge) throw new Error("expected session");
+      first.nextChunk(challenge.sessionId);
+      await first.settle(challenge.sessionId);
+      await first.settleItem({ paymentId: "old-item", itemId: "x402-headers", priceUnits: 20000n });
+      expect(JSON.parse(readFileSync(statePath, "utf8")).channelAddress).toBe(oldChannel);
+
+      const fake = fakeSettler(5000n);
+      const restored = new DemoGateway(loadConfig({ ...base, CHANNEL_CONTRACT: newChannel }), {
+        settler: fake.settler,
+      });
+      expect(restored.sessionView(challenge.sessionId)).toBeNull();
+      expect((await restored.streams(newChannel, 10)).length).toBe(0);
+      const next = await restored.startSession("explain");
+      if (!next) throw new Error("expected session");
+      restored.nextChunk(next.sessionId);
+      await restored.settle(next.sessionId);
+      expect(fake.claims[0]?.amount).toBe(6000n);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a state file that is not valid JSON", () => {
     const dir = mkdtempSync(join(tmpdir(), "glasswing-state-"));
     const statePath = join(dir, "state.json");

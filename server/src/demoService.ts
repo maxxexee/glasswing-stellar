@@ -143,7 +143,8 @@ export class DemoGateway implements ChannelQuery {
     this.settlementMode = this.settler ? "onchain" : "simulated";
     this.model = modelConfigFromConfig(config);
     this.stateStore = config.DEMO_STATE_PATH ? new JsonSessionStore(config.DEMO_STATE_PATH) : null;
-    const state = this.stateStore?.load() ?? null;
+    const loaded = this.stateStore?.load() ?? null;
+    const state = loaded?.channelAddress === this.channelAddress ? loaded : null;
     this.activity = new ActivityLog(this.decimals, this.now, state?.rows);
     this.events = {
       network: this.network,
@@ -454,6 +455,7 @@ export class DemoGateway implements ChannelQuery {
   private persist(): void {
     if (!this.stateStore) return;
     this.stateStore.save({
+      channelAddress: this.channelAddress,
       channelCommittedUnits: this.channelCommittedUnits,
       views: [...this.settledViews.values()],
       receipts: [...this.receipts.values()],

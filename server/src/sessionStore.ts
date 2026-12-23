@@ -9,6 +9,8 @@ const STATE_VERSION = 1;
 const SESSION_LIMIT = 200;
 
 export type SessionState = {
+  /** Channel contract address the saved state belongs to. */
+  channelAddress: string;
   /** Channel-wide cumulative amount already settled or signed. */
   channelCommittedUnits: bigint;
   views: SessionView[];
@@ -56,7 +58,10 @@ export class JsonSessionStore implements SessionStore {
     if (!/^\d+$/.test(committed)) {
       throw new Error(`Session store ${this.path} has an invalid committed total.`);
     }
+    const channelAddress =
+      typeof record.channelAddress === "string" ? record.channelAddress : "";
     return {
+      channelAddress,
       channelCommittedUnits: BigInt(committed),
       views: expectEntries<SessionView>(record.views, this.path, "views"),
       receipts: expectEntries<SessionReceipt>(record.receipts, this.path, "receipts"),
@@ -69,6 +74,7 @@ export class JsonSessionStore implements SessionStore {
     const temporary = `${this.path}.${process.pid}.tmp`;
     const payload = {
       version: STATE_VERSION,
+      channelAddress: state.channelAddress,
       channelCommittedUnits: state.channelCommittedUnits.toString(),
       views: state.views.slice(-SESSION_LIMIT),
       receipts: state.receipts.slice(-SESSION_LIMIT),
