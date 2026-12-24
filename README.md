@@ -10,6 +10,44 @@ token or metered second gets a new cumulative ed25519 commitment signed off chai
 or walk away, the gateway settles only the delivered units on chain, and the contract caps
 total settlement in USDC.
 
+## Product story
+
+AI agents now buy small pieces of work: one answer, one image, one lookup. Most payment
+rails ask for a card on file or a prepaid account. A wrong or cut off answer still costs
+the full price.
+
+Glasswing gives an agent a wallet with a saved budget and two ways to pay. A fixed price
+item takes one 402 payment. A long answer streams USDC per token or per second, and the
+agent can walk away at any point. The agent pays only for what arrived. The rest of the
+session budget stays in the channel for the next run.
+
+The hard cap lives in a Soroban contract. The agent signs an off-chain proof for each
+delivered token or second. At close the provider claims the latest proof on chain, and
+the contract rejects any claim above the session budget. The wallet layer adds a rolling
+24 hour limit, a per-payment cap, and payee allowlists, so a runaway agent cannot drain
+the wallet.
+
+Who pays: an agent operator funds one channel to one model provider and sets the caps.
+Who gets paid: the provider claims delivered units at each close.
+
+### Plans
+
+The landing page lists four hosted plans. They are a starting price position, not billed
+today. The only live charge is the contract fee on the testnet channel (25 bps to the
+owner address).
+
+| Plan | Price | Settlement fee | Who it is for |
+| --- | --- | --- | --- |
+| Sandbox | $0 | 0 bps | One vault on testnet, to try the flow |
+| Flight | $49 / month | 25 bps | A single operator: a few channels, alerts, webhooks, 90 days of history |
+| Squadron | $199 / month | 15 bps | A small team: more channels, five seats with roles, one year of history, audit export |
+| Sovereign | from $1,500 / month, billed yearly | 0 to 10 bps | Own deployment, own indexer, named contact |
+
+Plan limits such as channel count are a billing gate in front of the API, not an on-chain
+rule. The session budget and allowlist are contract rules, so no plan can raise them.
+Not built yet: seats and roles, email alerts, webhooks, audit export, private indexer, and
+subscription billing. See `docs/FEES.md` for the fee math.
+
 Built for Stellar Hacks: Full Orbit (December 14 to 29, 2026), Wild idea "Pay per token".
 It also fits the Medium idea "Agent wallet with real limits".
 
@@ -248,46 +286,20 @@ Stream terminal (`#/terminal`):
 
 ## Known limits
 
-- Testnet only. No real funds. Paywall items are pre-made demo content.
-- The channel contract is unaudited.
-- Wallet sign-in API is verified with generated Stellar keys. Browser wallet extension UI is
-  untested.
-- On a normal close, the x402 paid stream sends its settlement in a `PAYMENT-RESPONSE` HTTP
-  trailer after the final SSE receipt. The final SSE receipt carries the same settlement for
-  browser clients.
-- The live model uses a free keyless OpenAI-compatible endpoint. Use a keyed provider for
-  production. The adapter requests streaming completions over SSE, with a JSON fallback for
-  endpoints that ignore stream mode. Token mode emits model words as they arrive; second
-  mode groups up to 25 words per 1 second timer tick.
-- The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client
-  needs custom scheme registration for it.
-- Settled sessions, receipts, rows, the channel total, and the wallet ledger persist across
-  restarts. Active streams live in memory and end on restart. On the first session after a
-  restart the gateway reads the channel's on-chain withdrawn total, so cumulative claims stay
-  valid. Saved demo state is tied to the channel address. A new channel starts with empty
-  rows and reads the new channel's withdrawn total.
-- Per-token or per-second pricing is enforced by the gateway before each signature. The live
-  channel contract enforces the total budget, one payee, one token, per-payment cap, fixed
-  period cap, merchant cap, session key expiry and revoke, recovery role, and operator fee
-  accrual and sweep. Contract tests cover `close_start` and `refund`. The gateway signs payee
-  settlements only and has no owner refund signing key or refund action; no live refund has
-  been run.
-- Rolling 24 hour wallet limits live off chain in the gateway. The live contract adds fixed
-  period caps and exact period state on chain.
-- Merchant records are verified by the pay-to Stellar key. Custom records live in memory and
-  reset on restart; the demo merchant record is reseeded from the configured merchant key.
-  The fee relay accepts one Soroban contract call, has no authentication or rate limit, and is
-  disabled without `FEE_BUMP_SECRET_KEY`.
-- The live channel charges a 25 bps fee to the owner address, accrues it in contract storage,
-  and sweeps at 1 USDC. Accrued fees below 1 USDC are waived on close or refund. See
-  `docs/FEES.md`.
-- Streaming close and paywall item purchase settle on chain on testnet when
-  `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Without those variables both closes
-  are marked `SIMULATED CLOSE`.
-- Demo tokens come from the model adapter in `server/src/modelSource.ts` when
-  `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_NAME` are set. Otherwise they come from the
-  scripted presets in `server/src/scriptedSource.ts`.
-- The demo agent wallet policy is configured by the gateway operator and held by the server.
+- The live model uses a free keyless endpoint. Use a keyed provider in production.
+- The x402 scheme `glasswing-channel` is custom. Standard x402 Stellar clients need scheme
+  registration for it.
+- Active streams live in memory and end on restart. Settled sessions, receipts, rows, and the
+  wallet ledger persist.
+- Per-token and per-second prices check in the gateway before each signature. The contract
+  enforces the total budget and fixed caps. The gateway has no refund signing key, and no live
+  refund has been run.
+- Rolling 24 hour wallet limits live off chain. The contract enforces fixed period caps.
+- Custom merchant records live in memory and reset on restart. The fee relay has no auth or
+  rate limit, and is off without `FEE_BUMP_SECRET_KEY`.
+- A stream close or item purchase without `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` is
+  marked `SIMULATED CLOSE`.
+- The demo agent wallet policy is held by the server.
 
 Full rubric map, proof table, and the 90 second judge path: `docs/DORAHACKS.md`.
 Submission page copy: `docs/BUIDL.md`.
