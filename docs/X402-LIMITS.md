@@ -293,8 +293,10 @@ on close or refund.
 - The gateway signs payee settlements only. Contract tests cover owner `close_start` and
   `refund`; the gateway has no owner refund signing key or refund action, and no live refund
   was run.
-- `JsonSpendStore` is single-writer. Multi-process deployments need a shared transactional
-  store.
+- `JsonSpendStore` is single-writer, and active stream sessions live in gateway memory.
+  Brimble runs one instance for this service because `brimble.toml` mounts a persistent
+  disk at `/data`; Brimble scaling docs state that a project with a disk runs one instance.
+  Self-hosted multi-process deployments need a shared session and transactional store.
 - Limits are read-only from the API. An operator changes configuration and restarts; an agent
   cannot raise its own limit.
 - Demo defaults: 0.0001 USDC per token, 0.004 USDC per second, 0.002 USDC per item, 0.02

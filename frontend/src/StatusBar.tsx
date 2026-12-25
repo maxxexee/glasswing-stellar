@@ -1,7 +1,6 @@
 import type { Health } from "./api/types.js";
 
 type StatusBarProps = {
-  preview: boolean;
   health: Health | null;
   healthError: string | null;
   onRetryHealth: () => void;
@@ -21,7 +20,6 @@ function StatusChips({ health }: { health: Health }) {
 }
 
 export function StatusBar({
-  preview,
   health,
   healthError,
   onRetryHealth,
@@ -34,12 +32,7 @@ export function StatusBar({
   return (
     <header className="statusbar">
       <div className="statusbar-left" aria-live="polite">
-        {health && preview ? (
-          <span className="chip preview" title="Local demo data. No gateway connection.">
-            <span className="live-dot" aria-hidden="true" />
-            Preview mode
-          </span>
-        ) : health ? (
+        {health ? (
           <span className="chip good">
             <span className="live-dot" aria-hidden="true" />
             Gateway ready

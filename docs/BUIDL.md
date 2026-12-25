@@ -82,7 +82,7 @@ Proof rows and testnet transactions are in `docs/DORAHACKS.md`.
 - Rolling 24 hour wallet limits live off chain in the gateway. The live channel contract enforces the session `max_amount`, payee, token, and owner `close_start` and `refund` calls. The live contract adds fixed-period caps and exact period state. The gateway signs payee settlements only; it has no owner refund signing key or refund action. Contract tests cover `close_start` and `refund`; no live refund has been run.
 - Fee model: a hosted operator fee of 25 bps accrues in the channel contract, sweeps at 1 USDC, and is waived below that threshold on close. Self-hosted is 0 bps. Fee terms are fixed in the contract. The live channel charges 25 bps to the owner address and sweeps at 1 USDC. See `docs/FEES.md`.
 - Signed merchant records are verified by the pay-to key. Custom records are kept in memory. The fee relay is disabled without `FEE_BUMP_SECRET_KEY` and has no auth or rate limit in this build.
-- Active streams live in memory and end on restart. Settled sessions, receipts, channel rows, and the wallet ledger persist on the live deployment.
+- Active streams live in memory and end on restart. Settled sessions, receipts, channel rows, and the wallet ledger persist on the live deployment. Brimble runs one instance because the service mounts a persistent disk at `/data`; self-hosted replicas need a shared session and ledger store.
 - Wallet sign-in uses real ed25519 signatures and gateway sessions. Browser wallet extension UI flows are untested with a real extension.
 - The demo agent wallet is held by the server operator.
 
@@ -100,5 +100,5 @@ Proof rows and testnet transactions are in `docs/DORAHACKS.md`.
 - `contracts/glasswing-channel`: Soroban channel contract.
 - `server`: Express gateway with x402, limits, streaming, auth, and Stellar settlement.
 - `frontend`: React dashboard for Pay once, stream terminal, channels, and limits.
-- `site`: landing, sign-in, and standalone preview pages.
+- `site`: landing and sign-in pages.
 - `docs`: judge map, protocol spec, proof table, and research notes.

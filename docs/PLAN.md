@@ -177,9 +177,9 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - [x] Browser Pay once flow: real 402 quote, quote-bound demo-wallet signer, signed retry,
       and receipt in `PAYMENT-RESPONSE`.
 - [x] Per-second metering: mode switch, 25-word chunks per second, x402 quote and demo path,
-      tests, preview rebuilt.
+      tests.
 - [x] Base x402 fixed price paywall: item catalog, signed item intent, success header,
-      dashboard page, preview, tests.
+      dashboard page, tests.
 - [x] Interactive 8-step walkthrough with dimmed backdrop, spotlight, click-through, Skip.
 - [x] Custom live prompt with native model SSE streaming, persisted latest proof data, and
       dashboard proof strip.

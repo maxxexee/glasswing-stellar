@@ -116,7 +116,6 @@ Fill each row when the step is done. Empty rows stay empty in the submission unt
 | Clippy | clean (`cargo clippy --all-targets -- -D warnings`) |
 | Frontend build | passes (`npm run build`) |
 | Live check | passes (`npm run check:live`, 2026-12-23): health, live model and custom prompt flags, demo stream, custom live prompt stream, signed x402 item flow (402 quote, demo-wallet proof, signed retry, 0.002 USDC item), x402 quote, signed x402 stream, replay rejection, 4 Horizon confirmations |
-| Standalone preview | rebuilt (`site/dashboard.html`, 437 KB; self-hosted fonts, mock data labelled Preview mode, Pay once page, Merchant chat page, per-token and per-second modes, interactive 8-step walkthrough) |
 | Policy and fee contract tests | `cargo test`: per-payment cap, fixed-period cap and bucket reset, merchant cap, session expiry, session rotate and revoke, recovery delay and cancel, fee accrual, sweep, waiver on close and refund |
 | Merchant records and chat | `server/src/merchant.test.ts`: signed record verification, invalid proof refusal, verified demo merchant list, chat delivery through the real 402 quote, wallet proof, and signed retry flow |
 | Public demo URL | https://glasswing.run/app/ and https://glasswing.run/app/#/terminal live; API health https://glasswing-stellar-api.brimble.app/api/health |
@@ -144,7 +143,8 @@ It is a real twist on known ideas, not a new payment primitive. Sources are in
 ## Known limits (keep these in the BUIDL page)
 
 - Testnet only. No real funds. Paywall items are pre-made demo content.
-- The channel contract is unaudited.
+- The channel contract is unaudited. The deployed testnet channel was built before the
+  recovery role clear on claim; the fix is in source for the next deployment.
 - The live model uses a free keyless OpenAI-compatible endpoint. The adapter works with any
   keyed OpenAI-compatible provider through `MODEL_BASE_URL`, `MODEL_API_KEY`, and
   `MODEL_NAME`. The adapter requests streaming completions over SSE, with a JSON fallback.
@@ -155,6 +155,9 @@ It is a real twist on known ideas, not a new payment primitive. Sources are in
   from the count billed here.
 - The x402 scheme `glasswing-channel` is custom to Glasswing. A standard x402 Stellar client
   needs custom scheme registration for it.
+- Active stream sessions live in gateway memory and spend entries live in one JSON file.
+  Brimble runs one instance because the service mounts a persistent disk at `/data`.
+  Self-hosted replicas need a shared session and ledger store.
 - Settled sessions, receipts, rows, and the channel total persist with `DEMO_STATE_PATH`.
   Active streams live in memory and end on restart. The wallet ledger persists with
   `X402_SPEND_STORE_PATH` on the live deployment. On the first session after a restart the

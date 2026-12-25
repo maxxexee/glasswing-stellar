@@ -219,6 +219,9 @@
         }
       ]
     ],
+    [],
+    [],
+    [],
     []
   ],
   "ledger": {
@@ -519,9 +522,7 @@
                             "key": {
                               "symbol": "recovery"
                             },
-                            "val": {
-                              "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
-                            }
+                            "val": "void"
                           },
                           {
                             "key": {

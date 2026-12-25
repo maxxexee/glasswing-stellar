@@ -66,8 +66,10 @@ balance and add rate limits before production.
 ## Deployment status
 
 The fee fields, session key expiry, recovery role, period cap, per-payment cap, merchant
-cap, and allowlist check are in `contracts/glasswing-channel/src/lib.rs` and covered by
-`cargo test` (43 tests). The live testnet channel is
+cap, and allowlist check are in `contracts/glasswing-channel/src/` (fees, policy, recovery,
+session, and settle modules) and covered by `cargo test` (43 tests). `recovery_claim` clears
+the recovery role. The live testnet channel below was deployed before that clear change;
+redeploy to pick it up. The live testnet channel is
 `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED`. It charges 25 bps to the owner address
 `GA6Y7EUQJUL3DJOEZVFLRATAA5YHOT6Q7FWVHOOVEKY4ZZEP2VQHRQDE`, accrues fees in contract storage,
 and sweeps at 1 USDC. The per-payment, period, and merchant caps are 1 USDC. See the

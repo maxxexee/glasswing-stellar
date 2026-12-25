@@ -54,7 +54,7 @@ function Footer({ network }: { network: string | undefined }) {
   );
 }
 
-export default function App({ preview = false }: { preview?: boolean }) {
+export default function App() {
   const route = useRoute();
   const health = useHealth();
   const viewKey = route.name === "channel" ? `channel:${route.address}` : route.name;
@@ -80,7 +80,6 @@ export default function App({ preview = false }: { preview?: boolean }) {
 
         <div className="workspace">
           <StatusBar
-            preview={preview}
             health={health.health}
             healthError={health.error}
             onRetryHealth={health.reload}

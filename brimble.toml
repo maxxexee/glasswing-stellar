@@ -14,6 +14,8 @@ start = "npm run start:prod"
 port = 4000
 health = "/api/health"
 
+# A Brimble service with a persistent disk runs one instance, which matches the
+# gateway single-writer JSON state on /data.
 [services.glasswing-stellar-api.volume]
 path = "/data"
 size = "10gb"

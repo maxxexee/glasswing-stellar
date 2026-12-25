@@ -10,12 +10,12 @@ import "./paywall.css";
 import "./tour.css";
 import "./responsive.css";
 
-export function mountApp(options: { preview?: boolean } = {}): void {
+export function mountApp(): void {
   const root = document.getElementById("root");
   if (!root) throw new Error("Missing #root element");
   createRoot(root).render(
     <StrictMode>
-      <App preview={options.preview ?? false} />
+      <App />
     </StrictMode>,
   );
 }

@@ -455,13 +455,6 @@ pre,
   font-weight: 600;
 }
 
-.chip.preview {
-  border-color: #fde68a;
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-weight: 600;
-}
-
 .chip.bad {
   border-color: #fecaca;
   background: var(--danger-soft);

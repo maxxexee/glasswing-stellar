@@ -252,7 +252,10 @@ Streaming is the metered extension for longer work.
   It accepts `billingMode=token` (default) or `billingMode=second`.
 - A wallet must have an owner-saved policy before first use. There is no starter allowance.
 - Optional `X402_SPEND_STORE_PATH` persists confirmed entries with an atomic file replace.
-  It assumes one writer process.
+  It assumes one writer process. Active stream sessions live in memory. Brimble runs one
+  instance for this service because `brimble.toml` mounts a persistent disk at `/data`
+  (Brimble scaling doc, https://paper.brimble.io/scaling/overview: a project with a disk
+  runs one instance). Self-hosted replicas need a shared session and ledger store.
 
 Details and error codes: `docs/X402-LIMITS.md`.
 
@@ -295,6 +298,8 @@ Stream terminal (`#/terminal`):
   different tokenizer, so its own token count can differ slightly from the count billed here.
 - The x402 scheme `glasswing-channel` is custom. Standard x402 Stellar clients need scheme
   registration for it.
+- The deployed testnet channel was built before the recovery role clear on claim. The fix is
+  in source for the next deployment.
 - Active streams live in memory and end on restart. Settled sessions, receipts, rows, and the
   wallet ledger persist.
 - Per-token and per-second prices check in the gateway before each signature. The contract
@@ -317,7 +322,7 @@ A short machine-readable index for AI reviewers: `llms.txt`.
 ## Layout
 
 ```
-site/        Landing page and sign-in page (static HTML), standalone dashboard preview
+site/        Landing page and sign-in page (static HTML), built dashboard under app/
 frontend/    Dashboard (React, Vite, served under /app)
 server/      Gateway (Express, TypeScript, @stellar/mpp peers, Stellar SDK)
   src/x402/  Spend controls, agent wallet, reservations, durable ledger, x402 v2 protocol

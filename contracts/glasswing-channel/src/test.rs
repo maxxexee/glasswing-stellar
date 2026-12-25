@@ -1574,6 +1574,9 @@ fn test_recovery_delay() {
     env.ledger().with_mut(|li| li.sequence_number = 10);
     f.client.recovery_claim();
     assert_eq!(f.client.from(), recovery);
+    assert!(f.client.recovery().is_none());
+    assert!(f.client.recovery_effective_at_ledger().is_none());
+    assert!(f.client.try_recovery_start().is_err());
 }
 
 /// The current funder can cancel a pending recovery handoff.
