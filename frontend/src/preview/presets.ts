@@ -2,7 +2,7 @@
 
 type PresetText = { id: string; label: string; hint: string; text: string };
 
-export const WORDS_PER_SECOND = 25;
+export const TOKENS_PER_SECOND = 25;
 
 const EXPLAIN = [
   "MPP is a payment protocol for HTTP. A client asks for a paid resource and gets a 402",
@@ -73,10 +73,10 @@ function tokenize(text: string): string[] {
   return words.map((word, index) => (index === words.length - 1 ? word : `${word} `));
 }
 
-function chunkTokens(tokens: string[], wordsPerSecond: number): string[] {
+function chunkTokens(tokens: string[], tokensPerSecond: number): string[] {
   const chunks: string[] = [];
-  for (let index = 0; index < tokens.length; index += wordsPerSecond) {
-    chunks.push(tokens.slice(index, index + wordsPerSecond).join(""));
+  for (let index = 0; index < tokens.length; index += tokensPerSecond) {
+    chunks.push(tokens.slice(index, index + tokensPerSecond).join(""));
   }
   return chunks;
 }
@@ -86,6 +86,6 @@ export const PRESET_TOKENS = new Map(PRESETS.map((preset) => [preset.id, tokeniz
 export const PRESET_SECONDS = new Map(
   PRESETS.map((preset) => {
     const tokens = PRESET_TOKENS.get(preset.id) ?? [];
-    return [preset.id, chunkTokens(tokens, WORDS_PER_SECOND)];
+    return [preset.id, chunkTokens(tokens, TOKENS_PER_SECOND)];
   }),
 );

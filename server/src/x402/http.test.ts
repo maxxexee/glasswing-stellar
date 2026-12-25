@@ -206,7 +206,7 @@ describe("x402 quote and paid stream", () => {
     expect(accept?.extra.pricePerSecondUnits).toBe("40000");
     expect(accept?.extra.pricePerSecondUsdc).toBe("0.004");
     expect(accept?.extra.maxSeconds).toBe(5);
-    expect(accept?.extra.totalSeconds).toBe(19);
+    expect(accept?.extra.totalSeconds).toBe(22);
     const response = await fetch(`${harness.base}/api/x402/stream?presetId=long&billingMode=second`, {
       headers: { [PAYMENT_SIGNATURE_HEADER]: paymentHeader(harness, required) },
     });

@@ -7,6 +7,7 @@ import { loadConfig } from "./config.js";
 import { DemoGateway } from "./demoService.js";
 import { ModelFailedError } from "./modelSource.js";
 import { CUSTOM_PRESET_ID } from "./streamRequest.js";
+import { tokenize } from "./tokenizer.js";
 import type { ChallengeEvent, ReceiptEvent, StreamEvent, TokenEvent } from "./types.js";
 import {
   closeHarnesses,
@@ -29,9 +30,14 @@ afterEach(async () => {
 type UpstreamRequest = { auth?: string; body: string };
 type ModelMode = "sse" | "json" | "fail";
 
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function startModel(
   deltas: string[],
   mode: ModelMode = "sse",
+  gapMs = 0,
 ): Promise<{ url: string; requests: UpstreamRequest[] }> {
   const requests: UpstreamRequest[] = [];
   const server = http.createServer((req, res) => {
@@ -53,11 +59,15 @@ async function startModel(
         return;
       }
       res.writeHead(200, { "Content-Type": "text/event-stream" });
-      for (const delta of deltas) {
-        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\n`);
-      }
-      res.write("data: [DONE]\n\n");
-      res.end();
+      const writeDeltas = async (): Promise<void> => {
+        for (const delta of deltas) {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\n`);
+          if (gapMs > 0) await pause(gapMs);
+        }
+        res.write("data: [DONE]\n\n");
+        res.end();
+      };
+      void writeDeltas();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -105,16 +115,64 @@ describe("live model adapter", () => {
     if (!challenge || challenge.billingMode !== "token") throw new Error("expected token session");
     expect(challenge.totalTokens).toBeNull();
     const first = (await demo.nextChunk(challenge.sessionId)) as TokenEvent;
-    expect(first.text).toBe("Live ");
+    expect(first.text).toBe("Live");
     expect(upstream.requests[0]?.auth).toBe("Bearer test-key");
     expect(JSON.parse(upstream.requests[0]?.body ?? "{}")).toMatchObject({
       model: "demo-model",
       stream: true,
     });
     const rest = await drainTokens(demo, challenge.sessionId);
-    expect(rest.map((event) => event.text).join("")).toBe("output from model");
+    const fullText = [first, ...rest].map((event) => event.text).join("");
+    expect(fullText).toBe("Live output from model");
+    expect([first, ...rest]).toHaveLength(tokenize("Live output from model").length);
     const receipt = await demo.settle(challenge.sessionId);
     expect(receipt?.receipt.outcome).toBe("completed");
+  });
+
+  it("bills second mode by real elapsed seconds of model output", async () => {
+    const upstream = await startModel(["one ", "two ", "three", " four"], "sse", 60);
+    const env = { ...modelEnv(upstream.url), DEMO_SECOND_INTERVAL_MS: "40" };
+    const demo = new DemoGateway(loadConfig(env));
+    const challenge = await demo.startSession("explain", "second");
+    if (!challenge || challenge.billingMode !== "second") throw new Error("expected second session");
+    expect(challenge.totalSeconds).toBeNull();
+    const texts: string[] = [];
+    const startedAt = Date.now();
+    while (true) {
+      const event = await demo.nextChunk(challenge.sessionId);
+      if (!event) break;
+      if (event.type === "tick") texts.push(event.text);
+    }
+    const elapsedMs = Date.now() - startedAt;
+    const receipt = await demo.settle(challenge.sessionId);
+    expect(receipt?.receipt.outcome).toBe("completed");
+    if (!receipt || receipt.receipt.billingMode !== "second") throw new Error("expected second receipt");
+    expect(texts.join("")).toBe("one two three four");
+    expect(receipt.receipt.secondsDelivered).toBeGreaterThanOrEqual(3);
+    expect(receipt.receipt.secondsDelivered).toBeLessThanOrEqual(5);
+    expect(receipt.receipt.secondsDelivered * 40).toBeLessThanOrEqual(elapsedMs + 40);
+    expect(Number(receipt.receipt.committedUsdc)).toBeCloseTo(
+      receipt.receipt.secondsDelivered * 0.004,
+      7,
+    );
+  });
+
+  it("bills a fast second-mode answer as one second", async () => {
+    const upstream = await startModel(["Fast ", "answer"], "sse", 0);
+    const env = { ...modelEnv(upstream.url), DEMO_SECOND_INTERVAL_MS: "1000" };
+    const demo = new DemoGateway(loadConfig(env));
+    const challenge = await demo.startSession("explain", "second");
+    if (!challenge || challenge.billingMode !== "second") throw new Error("expected second session");
+    expect(challenge.totalSeconds).toBeNull();
+    const event = await demo.nextChunk(challenge.sessionId);
+    expect(event?.type).toBe("tick");
+    expect(event?.text).toBe("Fast answer");
+    expect(await demo.nextChunk(challenge.sessionId)).toBeNull();
+    const receipt = await demo.settle(challenge.sessionId);
+    if (!receipt || receipt.receipt.billingMode !== "second") throw new Error("expected second receipt");
+    expect(receipt.receipt.secondsDelivered).toBe(1);
+    expect(receipt.receipt.committedUsdc).toBe("0.004");
+    expect(receipt.receipt.outcome).toBe("completed");
   });
 
   it("sends a custom prompt to the model and returns its live output", async () => {

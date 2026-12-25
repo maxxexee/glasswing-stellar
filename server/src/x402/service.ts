@@ -340,7 +340,7 @@ export class X402StreamService {
             pricePerSecondUsdc: this.priceSecondUsdc,
             maxSeconds: Number(this.budgetUnits / this.priceSecondUnits),
             totalSeconds: preset?.seconds ?? 0,
-            wordsPerSecond: this.demo.wordsPerSecond,
+            tokensPerSecond: this.demo.tokensPerSecond,
           }
         : {
             ...baseExtra,

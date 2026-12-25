@@ -16,6 +16,7 @@
     "@stellar/mpp": "^0.7.1",
     "@stellar/stellar-sdk": "^15.1.0",
     "express": "^5.3.0",
+    "gpt-tokenizer": "^4.1.2",
     "mppx": "^0.6.31",
     "viem": "2.57.3",
     "zod": "^4.6.7"

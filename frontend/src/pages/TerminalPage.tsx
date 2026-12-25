@@ -112,7 +112,7 @@ function LivePromptField(props: PromptFieldProps) {
         </span>
       </div>
       <p className="hint">
-        Each word the model writes adds one signed payment proof. Leave this empty to run a
+        Each model token adds one signed payment proof. Leave this empty to run a
         reproducible preset below.
       </p>
     </div>
@@ -317,9 +317,10 @@ function TerminalStatus({
 
 function modeHintFor(info: DemoInfo | null, billingMode: BillingMode): string {
   if (!info) return "";
-  return billingMode === "second"
-    ? `${info.pricePerSecondUsdc} USDC per second · ${info.wordsPerSecond} words/sec`
-    : `${info.pricePerTokenUsdc} USDC per token`;
+  if (billingMode === "token") return `${info.pricePerTokenUsdc} USDC per token`;
+  return info.mode.tokens === "scripted"
+    ? `${info.pricePerSecondUsdc} USDC per second · ${info.tokensPerSecond} scripted tokens/sec`
+    : `${info.pricePerSecondUsdc} USDC per second · billed per elapsed second`;
 }
 
 function useTerminalPage(onMutated: () => void, refreshNonce: number) {

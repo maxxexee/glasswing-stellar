@@ -1,6 +1,9 @@
 /** Scripted demo token sources. Swap this module for a real model adapter to stream live inference. */
 
 import type { DemoPreset } from "./types.js";
+import { tokenize } from "./tokenizer.js";
+
+export { tokenize };
 
 type PresetText = { id: string; label: string; hint: string; prompt: string; text: string };
 
@@ -72,21 +75,16 @@ const PRESETS: readonly PresetText[] = [
   },
 ];
 
-export function tokenize(text: string): string[] {
-  const words = text.trim().split(/\s+/);
-  return words.map((word, index) => (index === words.length - 1 ? word : `${word} `));
-}
-
 function findPreset(id: string): PresetText | null {
   return PRESETS.find((preset) => preset.id === id) ?? null;
 }
 
-function secondsFor(tokens: number, wordsPerSecond: number): number {
-  return Math.ceil(tokens / wordsPerSecond);
+function secondsFor(tokens: number, tokensPerSecond: number): number {
+  return Math.ceil(tokens / tokensPerSecond);
 }
 
 /** Preset list for the terminal picker, with real token and per-second counts. */
-export function listPresets(wordsPerSecond = 25): DemoPreset[] {
+export function listPresets(tokensPerSecond = 25): DemoPreset[] {
   return PRESETS.map((preset) => {
     const tokens = tokenize(preset.text).length;
     return {
@@ -95,7 +93,7 @@ export function listPresets(wordsPerSecond = 25): DemoPreset[] {
       detail: `${tokens} tokens. ${preset.hint}`,
       hint: preset.hint,
       tokens,
-      seconds: secondsFor(tokens, wordsPerSecond),
+      seconds: secondsFor(tokens, tokensPerSecond),
     };
   });
 }
@@ -107,18 +105,18 @@ export function tokensForPreset(id: string): string[] | null {
 }
 
 /** Groups tokens into one text chunk per billed second. */
-export function chunkTokens(tokens: readonly string[], wordsPerSecond: number): string[] {
+export function chunkTokens(tokens: readonly string[], tokensPerSecond: number): string[] {
   const chunks: string[] = [];
-  for (let index = 0; index < tokens.length; index += wordsPerSecond) {
-    chunks.push(tokens.slice(index, index + wordsPerSecond).join(""));
+  for (let index = 0; index < tokens.length; index += tokensPerSecond) {
+    chunks.push(tokens.slice(index, index + tokensPerSecond).join(""));
   }
   return chunks;
 }
 
 /** Groups scripted tokens into one text chunk per billed second. */
-export function chunksForPreset(id: string, wordsPerSecond: number): string[] | null {
+export function chunksForPreset(id: string, tokensPerSecond: number): string[] | null {
   const tokens = tokensForPreset(id);
-  return tokens ? chunkTokens(tokens, wordsPerSecond) : null;
+  return tokens ? chunkTokens(tokens, tokensPerSecond) : null;
 }
 
 /** Prompt sent to a real model adapter for a preset id, or null for an unknown id. */

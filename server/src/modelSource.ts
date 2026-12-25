@@ -1,7 +1,7 @@
 /** OpenAI-compatible model adapter with native token streaming over SSE. */
 
 import type { Config } from "./config.js";
-import { tokenize } from "./scriptedSource.js";
+import { TokenMeter, tokenize } from "./tokenizer.js";
 
 export class ModelFailedError extends Error {
   constructor(message: string) {
@@ -20,7 +20,7 @@ export type ModelConfig = {
 type ModelEnv = Pick<Config, "MODEL_BASE_URL" | "MODEL_API_KEY" | "MODEL_NAME" | "MODEL_TIMEOUT_MS">;
 
 export type ModelRun = {
-  words: AsyncIterable<string>;
+  tokens: AsyncIterable<string>;
   close(): void;
 };
 
@@ -37,24 +37,6 @@ export function modelConfigFromConfig(config: ModelEnv): ModelConfig | null {
     model: config.MODEL_NAME,
     timeoutMs: config.MODEL_TIMEOUT_MS,
   };
-}
-
-/** Splits complete words from a text buffer, keeping one trailing space per word. */
-function drainWords(buffer: string, flush: boolean): { words: string[]; rest: string } {
-  let rest = buffer.replace(/^\s+/, "");
-  const words: string[] = [];
-  while (true) {
-    const match = /^(\S+)\s+/.exec(rest);
-    if (!match) break;
-    words.push(`${match[1]} `);
-    rest = rest.slice(match[0].length);
-  }
-  if (flush) {
-    const tail = rest.trim();
-    if (tail !== "") words.push(tail);
-    rest = "";
-  }
-  return { words, rest };
 }
 
 function dataPayload(frame: string): string | null {
@@ -173,14 +155,14 @@ async function readJsonContent(response: Response, control: RunControl): Promise
   }
 }
 
-async function* sseWords(
+async function* sseTokens(
   body: ReadableStream<Uint8Array>,
   control: RunControl,
 ): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
+  const meter = new TokenMeter();
   let buffer = "";
-  let pending = "";
   let done = false;
   try {
     while (!done) {
@@ -200,12 +182,10 @@ async function* sseWords(
         }
         const delta = payload === null ? null : deltaText(payload);
         if (delta === null) continue;
-        const drained = drainWords(pending + delta, false);
-        pending = drained.rest;
-        yield* drained.words;
+        yield* meter.push(delta);
       }
     }
-    yield* drainWords(pending, true).words;
+    yield* meter.flush();
   } catch (error) {
     if (control.closed()) return;
     throw modelError(error, control);
@@ -219,7 +199,7 @@ async function* sseWords(
 /**
  * Opens one streaming completion. Resolves after response headers arrive, so
  * HTTP failures surface before a session opens. `close` aborts the upstream
- * request and resolves any pending word as done.
+ * request and resolves any pending token as done.
  */
 export async function openModelStream(model: ModelConfig, prompt: string): Promise<ModelRun> {
   const control = createRunControl(model.timeoutMs);
@@ -232,13 +212,13 @@ export async function openModelStream(model: ModelConfig, prompt: string): Promi
   const contentType = response.headers.get("content-type") ?? "";
   if (!response.body || contentType.includes("application/json")) {
     const text = await readJsonContent(response, control);
-    const words = tokenize(parseCompletion(text));
+    const tokens = tokenize(parseCompletion(text));
     return {
-      words: (async function* () {
-        yield* words;
+      tokens: (async function* () {
+        yield* tokens;
       })(),
       close: control.close,
     };
   }
-  return { words: sseWords(response.body, control), close: control.close };
+  return { tokens: sseTokens(response.body, control), close: control.close };
 }

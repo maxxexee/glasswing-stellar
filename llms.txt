@@ -26,7 +26,7 @@ real limits".
   43 cargo tests pass. Clippy clean. Deployed to testnet at
   CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED (10 USDC deposit, 1 USDC max
   budget, 25 bps fee to owner, 1 USDC sweep, 1 USDC caps). Unaudited.
-- Gateway in `server/`: Express + TypeScript. 103 Vitest tests pass in 15 files, typecheck
+- Gateway in `server/`: Express + TypeScript. 109 Vitest tests pass in 16 files, typecheck
   clean. `npm run check:live` passes against the deployed API with Horizon-confirmed
   transactions, including a custom live prompt stream.
   - Paywall: fixed price demo items at 0.002 USDC, 402 quote for the exact price, signed
@@ -37,7 +37,10 @@ real limits".
     PAYMENT-SIGNATURE.
   - Streaming: accepts a custom live prompt (`presetId=custom` plus `prompt`, 1 to 500
     characters) and streams real model output over SSE, or runs a reproducible preset. Token
-    mode emits each word as the model writes it. Signs a real ed25519 chancmmt commitment
+    mode splits output with the GPT o200k_base tokenizer and bills each real token as it
+    arrives. Second mode with the live model bills one unit per started wall-clock second
+    that delivers output; scripted presets deliver 25 tokens per second. Signs a real
+    ed25519 chancmmt commitment
     per delivered token or metered second (XDR map with amount, channel, domain, network),
     enforces the budget, streams SSE events, and settles delivered units on walk away. At close the gateway calls the channel
     contract settle with the latest cumulative commitment when CHANNEL_CONTRACT and
@@ -115,8 +118,11 @@ real limits".
   PAYMENT-RESPONSE HTTP trailer on a normal close.
 - Demo output comes from the model adapter when MODEL_BASE_URL, MODEL_API_KEY, and
   MODEL_NAME are set, otherwise from scripted presets. The adapter streams over SSE with a
-  JSON fallback. Token mode emits model words as they arrive; second mode groups up to 25
-  words per 1 second timer tick. The live deployment uses a free keyless endpoint.
+  JSON fallback. Token mode splits output with the GPT o200k_base tokenizer and signs one
+  commitment per real token. Second mode with the live model bills one unit per started
+  wall-clock second that delivers output; scripted presets deliver 25 tokens per second.
+  The live deployment uses a free keyless endpoint. A model from another family can have a
+  different tokenizer, so its own token count can differ slightly from the count billed.
 - Wallet sign-in API is verified with generated Stellar keys. Browser wallet extension UI
   flows are untested with a real extension.
 - Settled sessions, receipts, rows, channel total, and the wallet ledger persist on the live
@@ -175,9 +181,10 @@ Checks:
   per-payment cap = DEMO_BUDGET_USDC (0.02). Env: X402_MAX_PER_PAYMENT_USDC,
   X402_MAX_CUMULATIVE_USDC, X402_MAX_CUMULATIVE_WINDOW, X402_SPEND_STORE_PATH.
 - Demo defaults: price 0.0001 USDC per token, price 0.004 USDC per second, fixed price
-  0.002 USDC per item, budget 0.02 USDC, 200 token cap or 5 second cap, 25 words per second,
-  7 decimals. Env: PRICE_PER_TOKEN_USDC, PRICE_PER_SECOND_USDC, PRICE_PER_ITEM_USDC,
-  DEMO_SECOND_INTERVAL_MS, DEMO_WORDS_PER_SECOND, DEMO_HEARTBEAT_TIMEOUT_MS.
+  0.002 USDC per item, budget 0.02 USDC, 200 token cap or 5 second cap, 25 scripted tokens
+  per second, 7 decimals. Env: PRICE_PER_TOKEN_USDC, PRICE_PER_SECOND_USDC,
+  PRICE_PER_ITEM_USDC, DEMO_SECOND_INTERVAL_MS, DEMO_TOKENS_PER_SECOND,
+  DEMO_HEARTBEAT_TIMEOUT_MS.
 
 ## Protocol references
 

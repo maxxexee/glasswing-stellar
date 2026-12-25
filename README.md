@@ -93,10 +93,10 @@ For the local judge path and the proof table, see `docs/DORAHACKS.md`.
 
 | Criterion | Points | Evidence a judge can check |
 | --- | --- | --- |
-| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 103 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 4 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
+| Working product | 30 | Live dashboard and API links above. `npm test` in `server/`: 109 passed. `npm run check:live`: health, demo stream, signed x402 item flow, x402 quote, signed x402 stream, replay rejection, and 4 Horizon confirmations. Contract deploy at `CB6XWYTUK2YC4W6WYYEMC5PTURSTVUYIMUSMRLKDCYXCYBU7KUO2XTED` with 25 bps fee terms, policy caps, session key controls, and a recovery role. Stream closes and item purchases settle on chain. |
 | Innovation | 25 | Per-token or per-second metering over Stellar MPP channel commitments with an on-chain session budget, plus x402 v2 spend controls, wallet reservations, and x402 headers. The fixed price paywall is the base x402 path. |
 | Market fit | 25 | Metered inference billing for agents: per-token and per-second modes, saved rolling wallet budget, one allowlisted payee, contract-only owner refund path, and read-only wallet limits. AI agent operators can cap spend per payment and per window. |
-| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 103 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed source and docs files: 0 errors. Limits section and `llms.txt`. |
+| Code quality | 20 | Pure core and typed boundaries. 43 Rust tests, clippy clean, 109 Vitest tests, server and frontend typecheck clean, frontend build clean. `slop_check.py` on changed source and docs files: 0 errors. Limits section and `llms.txt`. |
 
 ## What works now
 
@@ -112,8 +112,8 @@ Verified on 2026-12-23:
   Deploy ledger 6383364:
   https://stellar.expert/explorer/testnet/tx/2fc6e4b8da70360554fb9bbd568449b288809fc0386e8b2e90b2a2be45f75da9
   See `docs/FEES.md`.
-- `server/`: Express gateway with three layers plus merchant and relay routes (`npm test`: 103
-  passed in 15 files;
+- `server/`: Express gateway with three layers plus merchant and relay routes (`npm test`: 109
+  passed in 16 files;
   `npm run typecheck` clean; `npm run check:live` passes against the deployed API):
   - **Paywall layer:** lists fixed price items at 0.002 USDC and serves the base x402 flow:
     402 quote for the exact price, signed item proof, one wallet debit, item delivery, and a
@@ -122,9 +122,11 @@ Verified on 2026-12-23:
     signed retry through this route.
   - **Streaming layer:** accepts a preset or a custom live prompt (`presetId=custom` plus
     `prompt`, 1 to 500 characters). Model output streams natively over SSE on the deployed
-    gateway; token mode emits each word as it arrives and bills one proof per word. The
-    gateway signs a real ed25519 `chancmmt` commitment for every delivered token or metered
-    second, verifies it, enforces the budget, streams SSE events, settles delivered units on
+    gateway. Token mode splits the answer with the GPT o200k_base tokenizer as tokens arrive
+    and bills one proof per real token. Second mode with the live model bills one unit per
+    started wall-clock second that delivers output; scripted presets stay at 25 tokens per
+    second. The gateway signs a real ed25519 `chancmmt` commitment for every delivered token
+    or metered second, verifies it, enforces the budget, streams SSE events, settles delivered units on
     walk away, and calls the channel contract `settle` at close with the latest cumulative
     commitment when `CHANNEL_CONTRACT` and `MERCHANT_SECRET_KEY` are set. Without them the
     close stays simulated. Testnet settle transactions through the gateway are listed in
@@ -137,9 +139,9 @@ Verified on 2026-12-23:
     `POST /api/auth/verify` verifies the wallet signature and returns a gateway session whose
     wallet policy is bound to the signed address.
   - **Merchant records and chat:** `GET /api/merchants` lists records whose pay-to Stellar key signed the record. `POST /api/merchants` verifies the proof before storing. `POST /api/chat` finds a merchant by name, runs the real 402 quote, demo wallet proof, and signed retry flow, and returns the receipt and item. `POST /api/relay/fee-bump` wraps one signed Soroban contract call in a fee-bump transaction when `FEE_BUMP_SECRET_KEY` is set.
-  - **Dashboard presence:** heartbeat-gated demo streams stop and settle delivered units when
-    the browser disappears or stops sending heartbeats, even when a proxy keeps the origin
-    connection open.
+  - **Dashboard presence:** the dashboard sends a heartbeat every 500 ms. Heartbeat-gated
+    demo streams stop and settle delivered units when the browser disappears or stops sending
+    heartbeats, even when a proxy keeps the origin connection open.
 - `frontend/`: Stellar-native dashboard under `/app/` at `https://glasswing.run/app/`:
   channels list, Pay once page for fixed price items using the real 402 quote, demo-wallet
   sign, and signed retry flow, Merchant chat page for signed merchant records and 402
@@ -188,7 +190,8 @@ secrets. Core environment settings:
 
 - Meter and item prices and timing: `PRICE_PER_TOKEN_USDC` (default `0.0001`),
   `PRICE_PER_SECOND_USDC` (default `0.004`), `PRICE_PER_ITEM_USDC` (default `0.002`),
-  `DEMO_SECOND_INTERVAL_MS` (default `1000`), and `DEMO_WORDS_PER_SECOND` (default `25`).
+  `DEMO_SECOND_INTERVAL_MS` (default `1000`), and `DEMO_TOKENS_PER_SECOND` (default `25`,
+  scripted preset pacing).
 - `X402_MAX_PER_PAYMENT_USDC`: per-payment cap. Default is `DEMO_BUDGET_USDC`.
 - `X402_MAX_CUMULATIVE_USDC`: saved rolling wallet limit. Default `1`.
 - `X402_MAX_CUMULATIVE_WINDOW`: rolling window. Default `24h`.
@@ -271,9 +274,10 @@ Stream terminal (`#/terminal`):
 2. Type a question and press Ask live model, or leave it empty, pick Per token or Per
    second, pick a preset, and press Start stream. The proof strip shows the live contract,
    the latest settlement transaction, and a copyable agent 402 command.
-3. Token mode costs 0.0001 USDC per token and caps at 200 tokens for 0.02 USDC. Second mode
-   costs 0.004 USDC per second, sends 25 words per second, and caps at 5 seconds for
-   0.02 USDC. A short answer takes 4 seconds and costs 0.016 USDC.
+3. Token mode costs 0.0001 USDC per real token and caps at 200 tokens for 0.02 USDC. Second
+   mode costs 0.004 USDC per second and caps at 5 seconds for 0.02 USDC. Scripted presets
+   deliver 25 tokens per second; the live model bills real elapsed seconds. A short scripted
+   answer takes 4 seconds and costs 0.016 USDC.
 4. Each token or second arrives with a new cumulative commitment. The meter shows USDC
    committed, USDC left against the 0.02 USDC budget, and units delivered against the limit.
 5. The Agent wallet limits card shows the rolling 24h saved limit, per-payment cap, spent,
@@ -287,6 +291,8 @@ Stream terminal (`#/terminal`):
 ## Known limits
 
 - The live model uses a free keyless endpoint. Use a keyed provider in production.
+- Token counts use the GPT o200k_base tokenizer. A model from another family can use a
+  different tokenizer, so its own token count can differ slightly from the count billed here.
 - The x402 scheme `glasswing-channel` is custom. Standard x402 Stellar clients need scheme
   registration for it.
 - Active streams live in memory and end on restart. Settled sessions, receipts, rows, and the

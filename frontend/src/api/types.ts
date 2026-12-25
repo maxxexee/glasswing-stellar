@@ -219,7 +219,7 @@ export type DemoInfo = {
   budgetUsdc: string;
   tokenIntervalMs: number;
   secondIntervalMs: number;
-  wordsPerSecond: number;
+  tokensPerSecond: number;
   presets: DemoPreset[];
   prompt: DemoPromptInfo;
   proof: DemoProofInfo;
@@ -254,7 +254,7 @@ export type SecondChallengeEvent = ChallengeBase & {
   pricePerSecondUnits: string;
   maxSeconds: number;
   totalSeconds: number | null;
-  wordsPerSecond: number;
+  tokensPerSecond: number;
 };
 
 export type ChallengeEvent = TokenChallengeEvent | SecondChallengeEvent;

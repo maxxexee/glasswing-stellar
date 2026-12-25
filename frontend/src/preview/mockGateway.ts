@@ -29,7 +29,7 @@ import {
   PRESETS,
   PRESET_SECONDS,
   PRESET_TOKENS,
-  WORDS_PER_SECOND,
+  TOKENS_PER_SECOND,
 } from "./presets.js";
 import {
   paywallInfo,
@@ -223,7 +223,7 @@ function challengeFor(session: PreviewSession): ChallengeEvent {
       pricePerSecondUnits: PRICE_SECOND_UNITS.toString(),
       maxSeconds: Math.min(session.units.length, maxUnitsFor("second")),
       totalSeconds: session.units.length,
-      wordsPerSecond: WORDS_PER_SECOND,
+      tokensPerSecond: TOKENS_PER_SECOND,
     };
   }
   return {
@@ -320,7 +320,7 @@ function demoInfo(): DemoInfo {
       detail: `${count} tokens. ${preset.hint}`,
       hint: preset.hint,
       tokens: count,
-      seconds: Math.ceil(count / WORDS_PER_SECOND),
+      seconds: Math.ceil(count / TOKENS_PER_SECOND),
     };
   });
   return {
@@ -330,7 +330,7 @@ function demoInfo(): DemoInfo {
     budgetUsdc: BUDGET_USDC,
     tokenIntervalMs: INTERVAL_MS,
     secondIntervalMs: SECOND_INTERVAL_MS,
-    wordsPerSecond: WORDS_PER_SECOND,
+    tokensPerSecond: TOKENS_PER_SECOND,
     presets,
     prompt: { enabled: false, maxChars: 500 },
     proof: { channelExplorerUrl: null, latestSettlement: null },

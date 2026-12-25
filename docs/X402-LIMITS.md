@@ -73,7 +73,7 @@ Each quote has a unique `paymentId`.
 
 With `&billingMode=second`, `resource.url` includes the mode, the description says
 per-second, and `extra` carries `billingMode: "second"`, `pricePerSecondUnits`,
-`pricePerSecondUsdc`, `maxSeconds`, `totalSeconds`, and `wordsPerSecond` instead of the token
+`pricePerSecondUsdc`, `maxSeconds`, `totalSeconds`, and `tokensPerSecond` instead of the token
 fields. The session budget and full reservation amount stay the same.
 
 ### Fixed price item quote
@@ -221,9 +221,10 @@ Server checks before opening a session or delivering an item:
 ## Stream lifecycle
 
 - HTTP 200 with `Content-Type: text/event-stream`.
-- First SSE event is `challenge`. In token mode each `token` event carries one token; in
-  second mode each `tick` event carries one 25-word chunk and one metered second. Each event
-  carries the new cumulative commitment.
+- First SSE event is `challenge`. In token mode each `token` event carries one real token;
+  in second mode each `tick` event carries one metered second and the output that arrived in
+  it. Scripted presets deliver 25 tokens per second; the live model bills real elapsed
+  seconds that deliver output. Each event carries the new cumulative commitment.
 - When the session ends, hits the budget, or the client aborts, the server settles with the
   latest commitment and captures delivered spend. The unused reservation is released.
 - The final `receipt` event reports settlement. It carries `mode: "onchain"` and the
@@ -298,9 +299,12 @@ on close or refund.
   cannot raise its own limit.
 - Demo defaults: 0.0001 USDC per token, 0.004 USDC per second, 0.002 USDC per item, 0.02
   USDC session budget. The model adapter requests streaming completions over SSE with a JSON
-  fallback. Token mode emits each model word as it arrives and signs one commitment per
-  word. Second mode groups up to 25 words per 1 second timer tick. A custom prompt must be 1
-  to 500 characters; empty or oversized prompts return 400 `invalid_prompt`.
+  fallback. Token mode splits model output with the GPT o200k_base tokenizer and signs one
+  commitment per real token. Second mode with the live model bills one unit per started
+  wall-clock second that delivers output; scripted presets deliver 25 tokens per second. A
+  model from another family can use a different tokenizer, so its own token count can differ
+  slightly from the count billed. A custom prompt must be 1 to 500 characters; empty or
+  oversized prompts return 400 `invalid_prompt`.
 - The live model uses a free keyless OpenAI-compatible endpoint. The adapter works with any
   keyed OpenAI-compatible provider through `MODEL_BASE_URL`, `MODEL_API_KEY`, and
   `MODEL_NAME`.

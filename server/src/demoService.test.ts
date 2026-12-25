@@ -276,7 +276,7 @@ describe("per-second stream over HTTP", () => {
     expect(challenge.pricePerSecondUnits).toBe("40000");
     expect(challenge.totalSeconds).toBe(4);
     expect(challenge.maxSeconds).toBe(4);
-    expect(challenge.wordsPerSecond).toBe(25);
+    expect(challenge.tokensPerSecond).toBe(25);
 
     const ticks = events.filter((event) => event.type === "tick");
     expect(ticks).toHaveLength(4);

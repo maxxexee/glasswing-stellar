@@ -82,7 +82,7 @@ export class DemoGateway implements ChannelQuery {
   readonly channelAddress: string;
   readonly tokenIntervalMs: number;
   readonly secondIntervalMs: number;
-  readonly wordsPerSecond: number;
+  readonly tokensPerSecond: number;
   readonly heartbeatTimeoutMs: number;
   private readonly network: Network;
   private readonly decimals: number;
@@ -132,7 +132,7 @@ export class DemoGateway implements ChannelQuery {
     this.budgetUnitsValue = parseUnits(this.budgetUsdc, this.decimals);
     this.tokenIntervalMs = config.DEMO_TOKEN_INTERVAL_MS;
     this.secondIntervalMs = config.DEMO_SECOND_INTERVAL_MS;
-    this.wordsPerSecond = config.DEMO_WORDS_PER_SECOND;
+    this.tokensPerSecond = config.DEMO_TOKENS_PER_SECOND;
     this.heartbeatTimeoutMs = config.DEMO_HEARTBEAT_TIMEOUT_MS;
     this.channelAddress =
       config.CHANNEL_CONTRACT ?? config.DEMO_CHANNEL_ADDRESS ?? deriveContract(this.network);
@@ -168,7 +168,7 @@ export class DemoGateway implements ChannelQuery {
       priceUnitsValue: this.priceUnitsValue,
       priceSecondUnitsValue: this.priceSecondUnitsValue,
       budgetUnitsValue: this.budgetUnitsValue,
-      wordsPerSecond: this.wordsPerSecond,
+      tokensPerSecond: this.tokensPerSecond,
     };
     if (state) this.restore(state);
   }
@@ -181,8 +181,8 @@ export class DemoGateway implements ChannelQuery {
       budgetUsdc: this.budgetUsdc,
       tokenIntervalMs: this.tokenIntervalMs,
       secondIntervalMs: this.secondIntervalMs,
-      wordsPerSecond: this.wordsPerSecond,
-      presets: listPresets(this.wordsPerSecond),
+      tokensPerSecond: this.tokensPerSecond,
+      presets: listPresets(this.tokensPerSecond),
       prompt: {
         enabled: this.model !== null,
         maxChars: MAX_PROMPT_CHARS,
@@ -246,7 +246,7 @@ export class DemoGateway implements ChannelQuery {
         presetId,
         prompt,
         billingMode,
-        wordsPerSecond: this.wordsPerSecond,
+        tokensPerSecond: this.tokensPerSecond,
         tokenIntervalMs: this.tokenIntervalMs,
         secondIntervalMs: this.secondIntervalMs,
       });

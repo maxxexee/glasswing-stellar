@@ -35,7 +35,7 @@ The env names are:
   `MPP_SECRET_KEY`, `MERCHANT_SECRET_KEY` (merchant key pays fees and authorizes on-chain
   settle; without it, or without `CHANNEL_CONTRACT`, close stays simulated)
 - `DEMO_BUDGET_USDC`, `DEMO_TOKEN_INTERVAL_MS`, `DEMO_SECOND_INTERVAL_MS`,
-  `DEMO_WORDS_PER_SECOND`, `DEMO_HEARTBEAT_TIMEOUT_MS`
+  `DEMO_TOKENS_PER_SECOND`, `DEMO_HEARTBEAT_TIMEOUT_MS`
 - `DEMO_COMMITMENT_SECRET`, `DEMO_CHANNEL_ADDRESS` (optional, local demo only)
 - `DEMO_STATE_PATH` (optional JSON state for settled views, receipts, rows, and channel total)
 - `MODEL_BASE_URL`, `MODEL_API_KEY`, `MODEL_NAME`, `MODEL_TIMEOUT_MS` (optional

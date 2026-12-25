@@ -4,6 +4,9 @@ import type { BillingMode, StreamEvent } from "./types.js";
 /** Preset id that tells the gateway to run the supplied live prompt. */
 export const CUSTOM_PRESET_ID = "custom";
 
+/** How often the browser renews its heartbeat-gated stream. */
+const HEARTBEAT_INTERVAL_MS = 500;
+
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
@@ -19,7 +22,7 @@ async function openResponse(
     const promptQuery = prompt ? `&prompt=${encodeURIComponent(prompt)}` : "";
     const url =
       `${apiBase()}/api/demo/stream?presetId=${encodeURIComponent(presetId)}` +
-      `&billingMode=${billingMode}${promptQuery}`;
+      `&billingMode=${billingMode}&heartbeat=1${promptQuery}`;
     response = await fetch(url, { signal });
   } catch (error: unknown) {
     if (signal.aborted || isAbortError(error)) return null;
@@ -85,6 +88,24 @@ export async function* openDemoStream(
   let buffer = "";
   let sessionId: string | null = null;
   let completed = false;
+  let heartbeat: number | null = null;
+
+  const stopHeartbeat = (): void => {
+    if (heartbeat !== null) {
+      window.clearInterval(heartbeat);
+      heartbeat = null;
+    }
+  };
+  const startHeartbeat = (id: string): void => {
+    stopHeartbeat();
+    const beat = (): void => {
+      void fetch(`${apiBase()}/api/sessions/${encodeURIComponent(id)}/heartbeat`, {
+        method: "POST",
+      }).catch(() => {});
+    };
+    beat();
+    heartbeat = window.setInterval(beat, HEARTBEAT_INTERVAL_MS);
+  };
 
   const settleOnExit = (): void => {
     if (sessionId === null || completed) return;
@@ -106,12 +127,17 @@ export async function* openDemoStream(
       for (const event of drained.events) {
         if (event.type === "challenge") {
           sessionId = event.sessionId;
+          startHeartbeat(event.sessionId);
         }
-        if (event.type === "receipt") completed = true;
+        if (event.type === "receipt") {
+          completed = true;
+          stopHeartbeat();
+        }
         yield event;
       }
     }
   } finally {
+    stopHeartbeat();
     window.removeEventListener("pagehide", onPageHide);
     if (!completed) settleOnExit();
     reader.releaseLock();

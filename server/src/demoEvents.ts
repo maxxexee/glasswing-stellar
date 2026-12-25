@@ -25,7 +25,7 @@ export type DemoEventContext = {
   priceUnitsValue: bigint;
   priceSecondUnitsValue: bigint;
   budgetUnitsValue: bigint;
-  wordsPerSecond: number;
+  tokensPerSecond: number;
 };
 
 export function commitmentView(snapshot: SessionSnapshot): CommitmentView {
@@ -58,7 +58,7 @@ export function challengeEvent(context: DemoEventContext, engine: MeteredSession
       pricePerSecondUnits: context.priceSecondUnitsValue.toString(),
       maxSeconds: engine.maxUnits,
       totalSeconds: snapshot.totalUnits,
-      wordsPerSecond: context.wordsPerSecond,
+      tokensPerSecond: context.tokensPerSecond,
     };
   }
   return {

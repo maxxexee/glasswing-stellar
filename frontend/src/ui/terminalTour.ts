@@ -14,7 +14,7 @@ export const TERMINAL_TOUR: TourStep[] = [
     target: "[data-tour='prompt']",
     title: "Ask the live model",
     body:
-      "Type your own question. The model streams the answer, and each word adds one " +
+      "Type your own question. The model streams the answer, and each token adds one " +
       "signed payment proof. Leave it empty to run a reproducible preset below.",
   },
   {

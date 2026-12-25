@@ -152,7 +152,7 @@ function challengeState(state: TerminalState, event: ChallengeEvent): TerminalSt
   const next = { ...state, meter: meterFromChallenge(event) };
   const detail =
     event.billingMode === "second"
-      ? `${event.pricePerSecondUsdc} USDC per second · ${event.wordsPerSecond} words/sec` +
+      ? `${event.pricePerSecondUsdc} USDC per second` +
         ` · budget ${event.budgetUsdc} USDC · limit ${event.maxSeconds} seconds`
       : `${event.pricePerTokenUsdc} USDC per token · budget ${event.budgetUsdc} USDC` +
         ` · limit ${event.maxTokens} tokens`;

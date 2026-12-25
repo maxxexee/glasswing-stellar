@@ -5,7 +5,10 @@ export function ModeBanner({ info, billingMode }: { info: DemoInfo; billingMode:
   const onchain = info.mode.settlement === "onchain";
   const terms =
     billingMode === "second"
-      ? `${info.pricePerSecondUsdc} USDC per second · ${info.wordsPerSecond} words per second`
+      ? `${info.pricePerSecondUsdc} USDC per second` +
+        (info.mode.tokens === "scripted"
+          ? ` · ${info.tokensPerSecond} scripted tokens per second`
+          : " · billed per elapsed second")
       : `${info.pricePerTokenUsdc} USDC per token`;
   return (
     <div className="demo-banner">

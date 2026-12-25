@@ -34,7 +34,7 @@ const ConfigSchema = z.object({
   DEMO_BUDGET_USDC: z.string().regex(DECIMAL).default("0.02"),
   DEMO_TOKEN_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(35),
   DEMO_SECOND_INTERVAL_MS: z.coerce.number().int().min(0).max(5_000).default(1_000),
-  DEMO_WORDS_PER_SECOND: z.coerce.number().int().min(1).max(1_000).default(25),
+  DEMO_TOKENS_PER_SECOND: z.coerce.number().int().min(1).max(1_000).default(25),
   DEMO_HEARTBEAT_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(1_500),
   MODEL_BASE_URL: z.string().url().optional(),
   MODEL_API_KEY: z.string().min(1).optional(),
@@ -53,7 +53,11 @@ export type Config = z.infer<typeof ConfigSchema>;
 
 /** Reads and validates the gateway environment. Optional fields stay unset until deploy. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = ConfigSchema.safeParse(env);
+  const parsed = ConfigSchema.safeParse({
+    ...env,
+    // Accept the old env name so existing deployments keep their setting.
+    DEMO_TOKENS_PER_SECOND: env.DEMO_TOKENS_PER_SECOND ?? env.DEMO_WORDS_PER_SECOND,
+  });
   if (!parsed.success) {
     const lines = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
     throw new Error(`Invalid gateway config:\n${lines.join("\n")}`);
