@@ -202,7 +202,7 @@ See `docs/DORAHACKS.md` for the full table, judge path, and proof rows.
 - [x] Public URL and filled proof table.
 - [x] BUIDL page copy in `docs/BUIDL.md`.
 - [x] MIT and contract Apache-2.0 license files.
-- [x] Demo video recording (`demo-video/out/glasswing-demo.mp4`).
+- [x] Demo video recording: https://youtu.be/R2AKFfhdOoA
 - [ ] DoraHacks project submission.
 
 ## Testnet state
